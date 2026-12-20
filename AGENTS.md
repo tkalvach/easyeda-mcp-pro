@@ -134,3 +134,39 @@ A change is complete only when:
   dependency prevents it;
 - live-behavior claims are backed by live evidence rather than mocked fixtures;
 - no security, approval, release, provenance, or manufacturing claim was silently weakened.
+
+## Lokální fork (tkalvach) — Windows
+
+Tento oddíl platí pro fork `tkalvach/easyeda-mcp-pro` (jen vlastní použití, licence AGPL-3.0).
+`upstream` je `oaslananka/easyeda-mcp-pro`.
+
+### Sestavení a test (PowerShell, v kořeni repozitáře)
+
+Node 24.22.1 stačí (`engines` je `>=24 <25`, preflight projde). pnpm 11.29.0 jde přes corepack,
+shim mimo `Program Files`, aby nebyla potřeba práva správce:
+
+```powershell
+New-Item -ItemType Directory -Force C:\Dev\pnpm-shim; corepack enable --install-directory C:\Dev\pnpm-shim pnpm; $env:PATH = "C:\Dev\pnpm-shim;$env:PATH"
+```
+
+```powershell
+pnpm install --frozen-lockfile; pnpm build; pnpm build:extension
+```
+
+```powershell
+pnpm typecheck; pnpm typecheck:extension; pnpm test; pnpm test:extension
+```
+
+- Server: `dist/index.js` (stdio). Rozšíření pro EasyEDA: `easyeda-bridge-extension.eext` v kořeni.
+- `pnpm build` přepíše verzované soubory (`sync-versions.mjs`); pokud nejde o změnu verze,
+  vrať je přes `git restore` a necommituj je.
+- Známé selhání: jeden test v `native-zone-host-writer.test.ts` potřebuje vytvořit symlink
+  a bez režimu pro vývojáře (Windows) skončí na `EPERM`.
+- Repozitář má `core.autocrlf=false` (po novém klonu nastavit), jinak neprojde `format:check`.
+
+### Pravidla
+
+- S EasyEDA pracovat jen na **kopiích projektů**, nikdy na originálu.
+- **Jeden PR na jeden nástroj**, z vlastní větve do `main` forku (`gh repo set-default tkalvach/easyeda-mcp-pro`).
+  Do `upstream` nic neposílat bez výslovného pokynu.
+- Upstream se přebírá přes `git fetch upstream` a `git merge upstream/main`.
