@@ -4,6 +4,16 @@ This document explains the security posture, permission checks, data privacy con
 
 ---
 
+## Mandatory project backup before design writes
+
+The EasyEDA API has no undo. With `EASYEDA_REQUIRE_BACKUP=true` (default) every design-mutating
+and external-action tool is refused with `ERR_BACKUP_REQUIRED` until `easyeda_project_backup` has stored
+a readable `.epro2` of the active project in this server session. The gate fails closed when the
+active project cannot be identified, and does not apply to `remote_relay` (Cloud), preview calls,
+or catalog and library tools. Restoring is manual: import the `.epro2` file in EasyEDA.
+
+---
+
 ## Native schematic text deletion — version-gated persistence
 
 The EasyEDA Pro 3.2.209 BETA `SCH_PrimitiveText.delete` call can acknowledge a

@@ -52,6 +52,8 @@ export const METHOD_LIST: readonly string[] = [
   'pcb.modifyComponent',
   'pcb.rebuildCopper',
   'pcb.zonePreflight',
+  'project.activeId',
+  'project.backup',
   'project.close',
   'project.create',
   'project.export',

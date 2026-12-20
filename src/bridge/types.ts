@@ -8,6 +8,8 @@ export const EasyedaApiMethodSchema = z.enum([
   'document.activate',
   'project.save',
   'project.export',
+  'project.activeId',
+  'project.backup',
   'schematic.listNets',
   'schematic.getNetDetail',
   'schematic.getPinNoConnect',

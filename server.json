@@ -250,6 +250,13 @@
           "default": "false"
         },
         {
+          "name": "EASYEDA_REQUIRE_BACKUP",
+          "description": "Refuse design writes until easyeda_project_backup has run for the active project",
+          "isRequired": false,
+          "format": "boolean",
+          "default": "true"
+        },
+        {
           "name": "BRIDGE_RAW_EXEC_ENABLED",
           "description": "Experimental first gate for raw EasyEDA runtime execution; requires MCP_RAW_EXEC_EXPERIMENTAL.",
           "isRequired": false,

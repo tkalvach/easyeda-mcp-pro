@@ -328,6 +328,8 @@ const expectedMethods = [
   'pcb.modifyComponent',
   'pcb.rebuildCopper',
   'pcb.zonePreflight',
+  'project.activeId',
+  'project.backup',
   'project.close',
   'project.create',
   'project.export',

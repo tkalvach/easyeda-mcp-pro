@@ -139,6 +139,8 @@ export function createDispatcherDomainRouter(
     'project.list': (params) => dependencies.projectOperations.list(params),
     'project.close': (params) => dependencies.projectOperations.close(params),
     'project.export': (params) => dependencies.projectOperations.export(params),
+    'project.activeId': () => dependencies.projectOperations.activeId(),
+    'project.backup': (params) => dependencies.projectOperations.backup(params),
     'project.open': (params) => dependencies.projectOperations.open(params),
     'project.create': (params) => dependencies.projectOperations.create(params),
     'pcb.importFromSchematic': (params) =>

@@ -1,4 +1,5 @@
 import type { ApiRuntime } from './api-runtime.js';
+import { isBlobLike, normalizeBinaryResult } from './binary-result.js';
 
 export interface ProjectOperationDependencies {
   callFirst: ApiRuntime['callFirst'];
@@ -10,6 +11,8 @@ export interface ProjectOperations {
   close(params: Record<string, unknown>): Promise<unknown>;
   save(params: Record<string, unknown>): Promise<unknown>;
   export(params: Record<string, unknown>): Promise<unknown>;
+  activeId(): Promise<unknown>;
+  backup(params: Record<string, unknown>): Promise<unknown>;
   activateDocument(params: Record<string, unknown>): Promise<unknown>;
   create(params: Record<string, unknown>): Promise<unknown>;
   importSchematicToPcb(params: Record<string, unknown>): Promise<unknown>;
@@ -427,6 +430,25 @@ export function createProjectOperations({
     );
   }
 
+  async function activeId(): Promise<unknown> {
+    return { projectId: id((await current())?.uuid) ?? null };
+  }
+
+  // Whole-project file export (read-only). The active project is checked before and after so a
+  // project switch during the export can never label one project's file as another's backup.
+  async function backup(params: Record<string, unknown>): Promise<unknown> {
+    const projectId = id(params.projectId);
+    if (!projectId) return { success: false, status: 'invalid_project_id' };
+    const mismatch = { success: false, status: 'active_project_mismatch', projectId };
+    if (id((await current())?.uuid) !== projectId) return mismatch;
+    const file = await native('sys_FileManager.getProjectFile', projectId, undefined, 'epro2');
+    if (!isBlobLike(file) || file.size === 0)
+      return { success: false, status: 'native_export_unavailable', projectId };
+    const payload = await normalizeBinaryResult(file, `${projectId}.epro2`);
+    if (id((await current())?.uuid) !== projectId) return mismatch;
+    return { success: true, status: 'exported', projectId, file: payload };
+  }
+
   async function focusedDocument(): Promise<Data | undefined> {
     return object(await native('dmt_SelectControl.getCurrentDocumentInfo'));
   }
@@ -569,6 +591,8 @@ export function createProjectOperations({
     close,
     save,
     export: exportProject,
+    activeId,
+    backup,
     activateDocument,
     create,
     importSchematicToPcb,

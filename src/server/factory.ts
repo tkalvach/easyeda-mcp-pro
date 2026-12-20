@@ -169,6 +169,7 @@ export async function createServer(
     config: {
       bridgeTimeoutMs: config.BRIDGE_TIMEOUT_MS,
       artifactDir: config.ARTIFACT_DIR,
+      EASYEDA_REQUIRE_BACKUP: config.EASYEDA_REQUIRE_BACKUP,
       bridgeHost: config.BRIDGE_HOST,
       bridgePort: bridge.activePort || config.BRIDGE_PORT,
       keylessSourcingEnabled: config.KEYLESS_SOURCING_ENABLED,

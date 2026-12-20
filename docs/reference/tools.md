@@ -88,6 +88,7 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_post_write_qa`                            | `core`         | `medium` | Run and classify post-write schematic QA after generated edits. Combines native DRC/ERC results with policy-aware classification so duplicate net names, free networks, and unconnected pins are reported as pass/fail/inconclusive instead of raw warning counts.                                                            |
 | `easyeda_power_tree_analyze`                       | `core`         | `medium` | Analyze supply sources, regulators, loads, protection, bulk capacitance, current budget, dropout, and regulator thermal risk. Returns machine-readable issues and a human-readable summary.                                                                                                                                   |
 | `easyeda_production_qa_artifacts`                  | `pro`          | `low`    | Generate testpoint, assembly and bring-up QA handoff artifacts; explicit human review is required and generated files never certify fabrication approval.                                                                                                                                                                     |
+| `easyeda_project_backup`                           | `core`         | `low`    | Export the whole active project to a new .epro2 file in ARTIFACT_DIR. Required once per project and server session before any design write, because EasyEDA has no API undo. Never changes the project.                                                                                                                       |
 | `easyeda_project_begin_transaction`                | `core`         | `medium` | Reserve one document write lock for snapshot-backed schematic writes. Only tools with transactionId participate; standalone schematic writes are not auto-captured. Requires project-write authorization but does not change EasyEDA.                                                                                         |
 | `easyeda_project_close`                            | `core`         | `high`   | Default refuses when dirty status is unknown. Explicit confirmed save-and-close requires a trusted native save; schematic pages with unverified durable persistence fail closed instead of risking data loss. Explicit discard is destructive.                                                                                |
 | `easyeda_project_commit_transaction`               | `core`         | `medium` | Finalize a transaction after its writes and validation gates succeed. Commit removes rollback eligibility and releases the document transaction lock.                                                                                                                                                                         |
@@ -100,6 +101,8 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_project_validate_transaction`             | `core`         | `low`    | Run transaction consistency gates before commit: bridge availability, pending/failed operation checks, optional expected operation count, and optional requirement for at least one applied write.                                                                                                                            |
 | `easyeda_rule_check_summary`                       | `core`         | `low`    | Get a summary of all design and electrical rule check results for the project.                                                                                                                                                                                                                                                |
 | `easyeda_run_self_test`                            | `core`         | `low`    | Run internal self-test to verify server integrity, config, and bridge connectivity.                                                                                                                                                                                                                                           |
+| `easyeda_semantic_erc_auto`                        | `core`         | `low`    | Read LIVE nets, devices and pins for semantic ERC. Optional caller-declared datasheet rules compare pin/net identity without source authentication; UNKNOWN evidence never yields passed=true or electrical approval. Pin types remain inferred; incomplete inventories block datasheet review.                               |
+| `easyeda_semantic_erc_validate`                    | `core`         | `medium` | Run typed semantic ERC over caller-supplied pin/net metadata. Optional exact part/package/revision constraints report source-declared voltage, I/O supply-domain, intentional NC, support-part and headroom evidence; a requested but unverified datasheet review never yields passed=true or electrical approval.            |
 | `easyeda_schematic_add_circle`                     | `core`         | `medium` | Draw a circle on the schematic sheet — decorative marker or custom symbol element. Cosmetic only, no electrical meaning. fillColor "none" leaves it unfilled.                                                                                                                                                                 |
 | `easyeda_schematic_add_polygon`                    | `core`         | `medium` | Draw a closed polygon on the schematic sheet from 3+ vertices — custom decorative shapes, callout arrows, or block diagram elements. Cosmetic only, no electrical meaning.                                                                                                                                                    |
 | `easyeda_schematic_add_rectangle`                  | `core`         | `medium` | Draw a rectangle on the schematic sheet — section dividers/grouping boxes for organizing a busy schematic into labeled functional blocks (pair with add_text for the title). Cosmetic only. x/y is the top-left corner; fillColor "none" leaves it unfilled.                                                                  |
@@ -108,8 +111,6 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_schematic_audit_imported_design`          | `core`         | `low`    | Read the live schematic without modifying it, build a canonical model, and report imported net aliases, duplicate or missing references, unresolved metadata expressions, missing values/footprints, and ambiguous BOM classification. Includes a preview only; it never renames nets or changes components.                  |
 | `easyeda_schematic_batch_write`                    | `core`         | `high`   | Apply up to 200 schematic drawing creates/deletes, modifies or pin no-connect operations in a transaction. Creates require verified native scope, inventory and returned ID. Rollback only removes verified owned creates; inspect unresolved writes. Component and marker creates/deletes are not supported.                 |
 | `easyeda_schematic_capture_full_page`              | `pro`          | `low`    | Frame and capture the complete schematic sheet with a sheet-to-image transform. Oversized PNGs are downsampled without cropping; transforms use final image dimensions. Guessed geometry is opt-in.                                                                                                                           |
-| `easyeda_schematic_check_collisions`               | `core`         | `low`    | Scan every component's real pin coordinates and report any (x,y) shared by two or more components — a silent-short risk the native NET_COLLISION guard misses for never-wired pins. Run after manual placement outside easyeda_workflow_* tools (which reconcile this automatically).                                         |
-| `easyeda_schematic_check_placement`                | `pro`          | `low`    | Check candidate bounds, clearances and conflicts or search a safe region when x/y are omitted. Requires a verified native A4 frame and bounds for all non-excluded components. Read-only, no writes.                                                                                                                          |
 | `easyeda_schematic_component_pins`                 | `core`         | `low`    | Get exact pin primitive IDs, numbers, names, coordinates, native no-connect state, and pinType for a schematic component by its primitive ID. pinType is EasyEDA's own symbol-library field and is unreliably authored (often "Undefined" even on real ICs) — treat it as a weak hint, not ground truth.                      |
 | `easyeda_schematic_components`                     | `core`         | `low`    | List schematic components with IDs, references, values, footprints, placement, and project-instance device IDs. Omitted scope preserves legacy all-pages; focused/all_pages are supported, pageUuid is not. Project-instance device IDs are not valid place_component deviceItem values; use schematic_search_device.         |
 | `easyeda_schematic_connect_pin_to_net`             | `core`         | `medium` | Create real EasyEDA connectivity for a pin: draws a short wire stub from its exact coordinate, tagged with netName. Same-netName wires merge globally, so this joins the pin to everything else on that net — visible to ERC, ratsnest, and autorouting.                                                                      |
@@ -119,6 +120,8 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_schematic_create_net_port`                | `core`         | `medium` | Place a hierarchical net port (off-sheet connector) on the schematic. Net ports create named connections that span multiple schematic sheets, appearing as real SCH_Net entries in the netlist.                                                                                                                               |
 | `easyeda_schematic_delete_primitive`               | `core`         | `medium` | Delete primitives by UUID. Single text deletion is supported only on EasyEDA Pro 4.1.105; unknown versions and mixed batches fail closed. Native success does not prove persistence: cold reopen to verify. Use projectId + transactionId for rollback-backed deletion. Without transactionId, deletion is standalone.        |
 | `easyeda_schematic_device_subparts`                | `core`         | `low`    | Read the exact sub-part names and declared footprint from a device library record. Use the UUIDs returned by search_device. This is read-only metadata: it does not place units, prove shared designators, pin connectivity, or a single BOM component.                                                                       |
+| `easyeda_schematic_check_collisions`               | `core`         | `low`    | Scan every component's real pin coordinates and report any (x,y) shared by two or more components — a silent-short risk the native NET_COLLISION guard misses for never-wired pins. Run after manual placement outside easyeda_workflow_* tools (which reconcile this automatically).                                         |
+| `easyeda_schematic_check_placement`                | `pro`          | `low`    | Check candidate bounds, clearances and conflicts or search a safe region when x/y are omitted. Requires a verified native A4 frame and bounds for all non-excluded components. Read-only, no writes.                                                                                                                          |
 | `easyeda_schematic_layout_autofix`                 | `pro`          | `low`    | Preview cosmetic moves for title-block, boundary and component overlaps on verified native A4. Unknown frames are refused; missing component bounds are reported and block moves. Read-only. Apply requires confirmation and connectivity verification.                                                                       |
 | `easyeda_schematic_layout_autofix_apply`           | `pro`          | `high`   | Apply component moves with complete bounds and unambiguous pins; connected or whitespace-sensitive components may be refused. Checks position, properties, geometry and connectivity; failures roll back or report unverified recovery. dryRun:true previews only.                                                            |
 | `easyeda_schematic_layout_qa`                      | `pro`          | `low`    | Run a normalized post-write QA pass combining runtime DRC/ERC, expected component/pin topology, rendered primitive bounds, title-block and page constraints, wiring/grouping checks, and connectivity fingerprints, with optional full-page visual evidence. Critical geometry or connectivity findings always block commit.  |
@@ -138,8 +141,6 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_schematic_validate_netlist`               | `core`         | `low`    | Validate inferred nets/floating pins and cross-check native ERC. Only native noConnected=true excludes a pin; unavailable/malformed state stays visible. `valid` requires clean inference and zero native errors. Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149.                           |
 | `easyeda_schematic_verify_write`                   | `core`         | `low`    | Read back schematic state after an agent-authored write. Returns component-count delta evidence and optional netlist validation so agents can confirm a placement or connection before continuing.                                                                                                                            |
 | `easyeda_schematic_wires`                          | `core`         | `low`    | List wire segments with primitiveId, coordinates, net, color, and style; paginate past 50 with offset. Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149. primitiveId is required by delete_primitive/modify_primitive.                                                                        |
-| `easyeda_semantic_erc_auto`                        | `core`         | `low`    | Read LIVE nets, devices and pins for semantic ERC. Optional caller-declared datasheet rules compare pin/net identity without source authentication; UNKNOWN evidence never yields passed=true or electrical approval. Pin types remain inferred; incomplete inventories block datasheet review.                               |
-| `easyeda_semantic_erc_validate`                    | `core`         | `medium` | Run typed semantic ERC over caller-supplied pin/net metadata. Optional exact part/package/revision constraints report source-declared voltage, I/O supply-domain, intentional NC, support-part and headroom evidence; a requested but unverified datasheet review never yields passed=true or electrical approval.            |
 | `easyeda_simulate_operating_point`                 | `pro`          | `low`    | Translate a typed circuit description into a SPICE deck and run an offline ngspice operating-point (.op) simulation, optionally checking rail node voltages against a spec. Read-only, local-only. Reports a capability gap rather than failing when ngspice is absent.                                                       |
 | `easyeda_simulate_transient`                       | `pro`          | `low`    | Translate a typed circuit description into a SPICE deck and run an offline ngspice transient (.tran) simulation, optionally checking the final rail voltage against a spec. Read-only, local-only. Reports a capability gap rather than failing when ngspice is absent.                                                       |
 | `easyeda_wire_probe`                               | `dev`          | `low`    | Inspect live schematic wire objects, including line coordinates, net names, methods, and state getter values, to validate EasyEDA runtime mappings.                                                                                                                                                                           |
@@ -3111,6 +3112,38 @@ Returns a JSON object matching the schema:
 
 ---
 
+## `easyeda_project_backup`
+
+**Profile:** `core` | **Risk Level:** `low`
+
+> Export the whole active project to a new .epro2 file in ARTIFACT_DIR. Required once per project and server session before any design write, because EasyEDA has no API undo. Never changes the project.
+
+### Input Parameters
+
+| Parameter   | Type                | Required | Description                                                                  |
+| ----------- | ------------------- | -------- | ---------------------------------------------------------------------------- |
+| `projectId` | `string`            | Yes      |                                                                              |
+| `filePath`  | `string (optional)` | No       | New .epro2 file inside the server ARTIFACT_DIR. Default: a timestamped name. |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  success: boolean;
+  status: string;
+  errorCode: string(optional);
+  error: string(optional);
+  projectId: string(optional);
+  filePath: string(optional);
+  byteLength: number(optional);
+  sha256: string(optional);
+}
+```
+
+---
+
 ## `easyeda_project_begin_transaction`
 
 **Profile:** `core` | **Risk Level:** `medium`
@@ -3469,6 +3502,79 @@ Returns a JSON object matching the schema:
 
 ---
 
+## `easyeda_semantic_erc_auto`
+
+**Profile:** `core` | **Risk Level:** `low`
+
+> Read LIVE nets, devices and pins for semantic ERC. Optional caller-declared datasheet rules compare pin/net identity without source authentication; UNKNOWN evidence never yields passed=true or electrical approval. Pin types remain inferred; incomplete inventories block datasheet review.
+
+### Input Parameters
+
+| Parameter              | Type                                                                  | Required | Description |
+| ---------------------- | --------------------------------------------------------------------- | -------- | ----------- |
+| `projectId`            | `string`                                                              | Yes      |             |
+| `datasheetConstraints` | `object` \| `object` \| `object` \| `object` \| `object[] (optional)` | No       |             |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  project_id: string;
+  passed: boolean;
+  error_count: number;
+  warning_count: number;
+  total_issues: number;
+  errors: object[];
+  warnings: object[];
+  inferred_net_count: number;
+  inferred_device_count: number;
+  datasheet_review: object (optional);
+  electrical_approval: 'false' (optional);
+  not_available: boolean (optional);
+  error: string (optional);
+}
+```
+
+---
+
+## `easyeda_semantic_erc_validate`
+
+**Profile:** `core` | **Risk Level:** `medium`
+
+> Run typed semantic ERC over caller-supplied pin/net metadata. Optional exact part/package/revision constraints report source-declared voltage, I/O supply-domain, intentional NC, support-part and headroom evidence; a requested but unverified datasheet review never yields passed=true or electrical approval.
+
+### Input Parameters
+
+| Parameter              | Type                                                                  | Required | Description |
+| ---------------------- | --------------------------------------------------------------------- | -------- | ----------- |
+| `projectId`            | `string (optional)`                                                   | No       |             |
+| `nets`                 | `object[]`                                                            | Yes      |             |
+| `devices`              | `object[] (optional)`                                                 | No       |             |
+| `interfaces`           | `object[] (optional)`                                                 | No       |             |
+| `datasheetConstraints` | `object` \| `object` \| `object` \| `object` \| `object[] (optional)` | No       |             |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  project_id: string;
+  passed: boolean;
+  error_count: number;
+  warning_count: number;
+  total_issues: number;
+  errors: object[];
+  warnings: object[];
+  datasheet_review: object (optional);
+  electrical_approval: 'false' (optional);
+}
+```
+
+---
+
 ## `easyeda_schematic_add_circle`
 
 **Profile:** `core` | **Risk Level:** `medium`
@@ -3778,76 +3884,6 @@ Returns a JSON object matching the schema:
 
 ---
 
-## `easyeda_schematic_check_collisions`
-
-**Profile:** `core` | **Risk Level:** `low`
-
-> Scan every component's real pin coordinates and report any (x,y) shared by two or more components — a silent-short risk the native NET_COLLISION guard misses for never-wired pins. Run after manual placement outside easyeda_workflow_* tools (which reconcile this automatically).
-
-### Input Parameters
-
-| Parameter   | Type     | Required | Description              |
-| ----------- | -------- | -------- | ------------------------ |
-| `projectId` | `string` | Yes      | The project/schematic ID |
-
-### Output Format
-
-Returns a JSON object matching the schema:
-
-```ts
-{
-  project_id: string;
-  collisions: object[];
-  collision_count: number;
-  scan_complete: boolean;
-  scan_diagnostics: object (optional);
-  success: boolean;
-  error: string (optional);
-}
-```
-
----
-
-## `easyeda_schematic_check_placement`
-
-**Profile:** `pro` | **Risk Level:** `low`
-
-> Check candidate bounds, clearances and conflicts or search a safe region when x/y are omitted. Requires a verified native A4 frame and bounds for all non-excluded components. Read-only, no writes.
-
-### Input Parameters
-
-| Parameter             | Type                  | Required | Description |
-| --------------------- | --------------------- | -------- | ----------- |
-| `projectId`           | `string`              | Yes      |             |
-| `candidate`           | `object`              | Yes      |             |
-| `reservedRegions`     | `object[] (optional)` | No       |             |
-| `minimumClearance`    | `number (optional)`   | No       |             |
-| `excludePrimitiveIds` | `string[] (optional)` | No       |             |
-
-### Output Format
-
-Returns a JSON object matching the schema:
-
-```ts
-{
-  mode: 'check-placement' | 'select-safe-region';
-  accepted: boolean (optional);
-  proposed: object (optional);
-  combinedBounds: object (optional);
-  clearances: object[] (optional);
-  conflicts: object[] (optional);
-  suggestedAlternatives: object[] (optional);
-  failure: object (optional);
-  feasible: boolean (optional);
-  preference: string (optional);
-  candidate: object (optional);
-  check: object (optional);
-  rationale: string[] (optional);
-}
-```
-
----
-
 ## `easyeda_schematic_component_pins`
 
 **Profile:** `core` | **Risk Level:** `low`
@@ -4151,6 +4187,76 @@ Returns a JSON object matching the schema:
   evidence_scope: 'library-metadata' (optional);
   not_available: boolean (optional);
   error: string (optional);
+}
+```
+
+---
+
+## `easyeda_schematic_check_collisions`
+
+**Profile:** `core` | **Risk Level:** `low`
+
+> Scan every component's real pin coordinates and report any (x,y) shared by two or more components — a silent-short risk the native NET_COLLISION guard misses for never-wired pins. Run after manual placement outside easyeda_workflow_* tools (which reconcile this automatically).
+
+### Input Parameters
+
+| Parameter   | Type     | Required | Description              |
+| ----------- | -------- | -------- | ------------------------ |
+| `projectId` | `string` | Yes      | The project/schematic ID |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  project_id: string;
+  collisions: object[];
+  collision_count: number;
+  scan_complete: boolean;
+  scan_diagnostics: object (optional);
+  success: boolean;
+  error: string (optional);
+}
+```
+
+---
+
+## `easyeda_schematic_check_placement`
+
+**Profile:** `pro` | **Risk Level:** `low`
+
+> Check candidate bounds, clearances and conflicts or search a safe region when x/y are omitted. Requires a verified native A4 frame and bounds for all non-excluded components. Read-only, no writes.
+
+### Input Parameters
+
+| Parameter             | Type                  | Required | Description |
+| --------------------- | --------------------- | -------- | ----------- |
+| `projectId`           | `string`              | Yes      |             |
+| `candidate`           | `object`              | Yes      |             |
+| `reservedRegions`     | `object[] (optional)` | No       |             |
+| `minimumClearance`    | `number (optional)`   | No       |             |
+| `excludePrimitiveIds` | `string[] (optional)` | No       |             |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  mode: 'check-placement' | 'select-safe-region';
+  accepted: boolean (optional);
+  proposed: object (optional);
+  combinedBounds: object (optional);
+  clearances: object[] (optional);
+  conflicts: object[] (optional);
+  suggestedAlternatives: object[] (optional);
+  failure: object (optional);
+  feasible: boolean (optional);
+  preference: string (optional);
+  candidate: object (optional);
+  check: object (optional);
+  rationale: string[] (optional);
 }
 ```
 
@@ -4878,79 +4984,6 @@ Returns a JSON object matching the schema:
   error_code: string (optional);
   error_data: object (optional);
   error: string (optional);
-}
-```
-
----
-
-## `easyeda_semantic_erc_auto`
-
-**Profile:** `core` | **Risk Level:** `low`
-
-> Read LIVE nets, devices and pins for semantic ERC. Optional caller-declared datasheet rules compare pin/net identity without source authentication; UNKNOWN evidence never yields passed=true or electrical approval. Pin types remain inferred; incomplete inventories block datasheet review.
-
-### Input Parameters
-
-| Parameter              | Type                                                                  | Required | Description |
-| ---------------------- | --------------------------------------------------------------------- | -------- | ----------- |
-| `projectId`            | `string`                                                              | Yes      |             |
-| `datasheetConstraints` | `object` \| `object` \| `object` \| `object` \| `object[] (optional)` | No       |             |
-
-### Output Format
-
-Returns a JSON object matching the schema:
-
-```ts
-{
-  project_id: string;
-  passed: boolean;
-  error_count: number;
-  warning_count: number;
-  total_issues: number;
-  errors: object[];
-  warnings: object[];
-  inferred_net_count: number;
-  inferred_device_count: number;
-  datasheet_review: object (optional);
-  electrical_approval: 'false' (optional);
-  not_available: boolean (optional);
-  error: string (optional);
-}
-```
-
----
-
-## `easyeda_semantic_erc_validate`
-
-**Profile:** `core` | **Risk Level:** `medium`
-
-> Run typed semantic ERC over caller-supplied pin/net metadata. Optional exact part/package/revision constraints report source-declared voltage, I/O supply-domain, intentional NC, support-part and headroom evidence; a requested but unverified datasheet review never yields passed=true or electrical approval.
-
-### Input Parameters
-
-| Parameter              | Type                                                                  | Required | Description |
-| ---------------------- | --------------------------------------------------------------------- | -------- | ----------- |
-| `projectId`            | `string (optional)`                                                   | No       |             |
-| `nets`                 | `object[]`                                                            | Yes      |             |
-| `devices`              | `object[] (optional)`                                                 | No       |             |
-| `interfaces`           | `object[] (optional)`                                                 | No       |             |
-| `datasheetConstraints` | `object` \| `object` \| `object` \| `object` \| `object[] (optional)` | No       |             |
-
-### Output Format
-
-Returns a JSON object matching the schema:
-
-```ts
-{
-  project_id: string;
-  passed: boolean;
-  error_count: number;
-  warning_count: number;
-  total_issues: number;
-  errors: object[];
-  warnings: object[];
-  datasheet_review: object (optional);
-  electrical_approval: 'false' (optional);
 }
 ```
 

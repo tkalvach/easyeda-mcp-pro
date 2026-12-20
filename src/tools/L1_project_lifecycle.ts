@@ -1,4 +1,7 @@
+import * as path from 'node:path';
 import { z } from 'zod';
+import { isReadableProjectArchive, recordProjectBackup } from './project-backup.js';
+import { deliverArtifact } from './artifact-delivery.js';
 import type { ToolRegistry } from './registry.js';
 import type { ToolContext, ToolDefinition } from './types.js';
 
@@ -95,6 +98,75 @@ const importOutput = z.object({
   schematicId: z.string().optional(),
 });
 
+const backupInput = z.object({
+  projectId,
+  filePath: z
+    .string()
+    .optional()
+    .describe('New .epro2 file inside the server ARTIFACT_DIR. Default: a timestamped name.'),
+});
+const backupOutput = z.object({
+  success: z.boolean(),
+  status: z.string(),
+  errorCode: z.string().optional(),
+  error: z.string().optional(),
+  projectId: z.string().optional(),
+  filePath: z.string().optional(),
+  byteLength: z.number().int().positive().optional(),
+  sha256: z.string().optional(),
+});
+const backupReply = z.object({
+  success: z.boolean(),
+  status: z.string(),
+  file: z.object({ base64: z.string(), byteLength: z.number().int().positive() }).optional(),
+});
+const BACKUP_TIMEOUT_MS = 2 * 60 * 1000;
+
+async function backupProject(
+  ctx: ToolContext,
+  input: z.infer<typeof backupInput>,
+): Promise<z.infer<typeof backupOutput>> {
+  const base = { success: false, projectId: input.projectId };
+  if (ctx.config.MCP_BRIDGE_BACKEND === 'remote_relay') {
+    return { ...base, status: 'unsupported_in_cloud' };
+  }
+  const reply = backupReply.safeParse(
+    await callWithBoundary(
+      ctx,
+      'project.backup',
+      { projectId: input.projectId },
+      BACKUP_TIMEOUT_MS,
+    ),
+  );
+  if (!reply.success) return { ...base, status: 'native_outcome_unverified' };
+  const { file, status, success } = reply.data;
+  if (!success || !file) return { ...base, status };
+  const bytes = Buffer.from(file.base64, 'base64');
+  if (bytes.byteLength !== file.byteLength || !isReadableProjectArchive(bytes)) {
+    return { ...base, status: 'backup_not_a_readable_archive' };
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safeId = input.projectId.replace(/[^A-Za-z0-9_-]/g, '_');
+  const delivered = deliverArtifact(
+    ctx,
+    bytes,
+    input.filePath ? path.resolve(ctx.config.artifactDir, input.filePath) : undefined,
+    `backup-${safeId}-${stamp}.epro2`,
+  );
+  if (!delivered.ok || !delivered.filePath) {
+    const error = delivered.ok ? undefined : delivered.error;
+    return { ...base, status: 'backup_not_stored', error };
+  }
+  const stored = {
+    projectId: input.projectId,
+    filePath: delivered.filePath,
+    byteLength: delivered.byteLength,
+    sha256: delivered.sha256,
+  };
+  recordProjectBackup({ ...stored, createdAt: new Date().toISOString() });
+  return { success: true, status: 'backup_stored', ...stored };
+}
+
 /** A forced schematic-to-PCB import waits for EasyEDA to finish; allow more than a plain call. */
 const IMPORT_TIMEOUT_MS = 5 * 60 * 1000;
 /** Creating and opening a project waits for EasyEDA to build the default board. */
@@ -171,6 +243,29 @@ export function registerProjectLifecycleTools(registry: Pick<ToolRegistry, 'regi
         };
       }
     },
+  } satisfies ToolDefinition);
+
+  registry.register({
+    name: 'easyeda_project_backup',
+    title: 'Back up the active project before writing',
+    description:
+      'Export the whole active project to a new .epro2 file in ARTIFACT_DIR. Required once per project and server session before any design write, because EasyEDA has no API undo. Never changes the project.',
+    profile: 'core',
+    evidence: ['official-docs'],
+    risk: 'low',
+    sideEffect: 'artifact-write',
+    confirmWrite: false,
+    group: 'project',
+    version: '1.0.0',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: backupInput,
+    outputSchema: backupOutput,
+    handler: async (ctx: ToolContext, raw: unknown) => backupProject(ctx, backupInput.parse(raw)),
   } satisfies ToolDefinition);
 
   registry.register({
