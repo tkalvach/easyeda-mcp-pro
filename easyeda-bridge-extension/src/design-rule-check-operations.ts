@@ -73,6 +73,38 @@ function firstScalar(values: unknown[]): string {
   return 'unknown';
 }
 
+export interface ViolationElement {
+  uuid: string;
+  type?: string;
+  name?: string;
+}
+
+const ELEMENT_KEYS = ['obj1', 'obj2', 'obj3', 'obj', 'object', 'objects', 'elements', 'primitives'];
+
+function toElement(value: unknown): ViolationElement | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const obj = value as Record<string, unknown>;
+  const uuid = asScalar(obj.uuid ?? obj.primitiveId ?? obj.id);
+  if (!uuid) return undefined;
+  const type = asScalar(obj.typeName ?? obj.type);
+  const name = asScalar(obj.name ?? obj.designator ?? obj.netName);
+  return { uuid, ...(type ? { type } : {}), ...(name ? { name } : {}) };
+}
+
+/** Collects native element references (uuid, type, name) from a violation leaf. */
+function collectElements(obj: Record<string, unknown>): ViolationElement[] {
+  const found: ViolationElement[] = [];
+  for (const key of ELEMENT_KEYS) {
+    const value = obj[key];
+    const candidates = Array.isArray(value) ? value : [value];
+    for (const candidate of candidates) {
+      const element = toElement(candidate);
+      if (element && !found.some((entry) => entry.uuid === element.uuid)) found.push(element);
+    }
+  }
+  return found;
+}
+
 function toViolation(item: unknown): Record<string, unknown> {
   const obj: Record<string, unknown> = item && typeof item === 'object' ? { ...item } : {};
   const explanation =
@@ -111,9 +143,15 @@ function toViolation(item: unknown): Record<string, unknown> {
   } else if (obj.location && typeof obj.location === 'object') {
     position = obj.location as Record<string, unknown>;
   }
+  const category = asScalar(obj.errorType ?? obj.errorObjType);
+  const elements = collectElements(obj);
+  const nativeId = asScalar(obj.globalIndex);
   return {
     rule,
     description,
+    ...(category ? { category } : {}),
+    ...(elements.length > 0 ? { elements } : {}),
+    ...(nativeId ? { nativeId } : {}),
     severity: toSeverity(severitySource),
     net: obj.net ?? obj.netName,
     component: obj.component ?? obj.ref ?? obj.designator ?? obj.primitiveId,

@@ -109,6 +109,60 @@ async function extractLiveSemanticNetlist(
   return { nets, devices, pinReadFailures, componentInventoryComplete };
 }
 
+const violationElementSchema = z.object({
+  uuid: z.string(),
+  type: z.string().optional(),
+  name: z.string().optional(),
+});
+
+const violationPageSchema = z.object({
+  limit: z.number().int().min(1).max(500).optional(),
+  offset: z.number().int().min(0).optional(),
+  severity: z.enum(['error', 'warning', 'info']).optional(),
+});
+
+type NativeViolationExtras = {
+  category?: string;
+  elements?: Array<{ uuid?: string; type?: string; name?: string }>;
+  nativeId?: string;
+};
+
+function mapElements(elements: NativeViolationExtras['elements']) {
+  const mapped = (elements ?? [])
+    .filter((e): e is { uuid: string; type?: string; name?: string } => typeof e?.uuid === 'string')
+    .map((e) => ({ uuid: e.uuid, type: e.type, name: e.name }));
+  return mapped.length > 0 ? mapped : undefined;
+}
+
+/** Filters by severity and slices one page; totals stay those of the full native run. */
+function pageViolations<T extends { severity: string }>(
+  violations: T[],
+  page: { limit?: number; offset?: number; severity?: string },
+) {
+  const filtered = page.severity
+    ? violations.filter((v) => v.severity === page.severity)
+    : violations;
+  const offset = page.offset ?? 0;
+  const items =
+    page.limit === undefined ? filtered.slice(offset) : filtered.slice(offset, offset + page.limit);
+  return {
+    items,
+    page: {
+      offset,
+      returned: items.length,
+      matching: filtered.length,
+      has_more: offset + items.length < filtered.length,
+    },
+  };
+}
+
+const violationPageOutputSchema = z.object({
+  offset: z.number().int().nonnegative(),
+  returned: z.number().int().nonnegative(),
+  matching: z.number().int().nonnegative(),
+  has_more: z.boolean(),
+});
+
 function registerDrcErcTools(
   registry: { register: (def: ToolDefinition) => void },
   _config: EnvConfig,
@@ -119,7 +173,7 @@ function registerDrcErcTools(
     description:
       "Run EasyEDA Pro's native PCB DRC and refresh its visible DRC panel. Requires a PCB document " +
       'to be focused; otherwise returns an indeterminate not_available result with an actionable focus error. ' +
-      'Returns coarse severity counts; per-violation detail stays in EasyEDA Pro.',
+      'Returns per-violation detail (rule, severity, category, net, location, element UUIDs) when EasyEDA reports it, plus severity totals; use limit/offset/severity to page the list.',
     profile: 'core',
     evidence: ['official-docs'],
     risk: 'medium',
@@ -135,6 +189,7 @@ function registerDrcErcTools(
     inputSchema: z.object({
       projectId: z.string(),
       rules: z.array(z.string()).optional(),
+      ...violationPageSchema.shape,
     }),
     outputSchema: z.object({
       project_id: z.string(),
@@ -152,8 +207,12 @@ function registerDrcErcTools(
           severity: z.enum(['error', 'warning', 'info']),
           net: z.string().optional(),
           component: z.string().optional(),
+          category: z.string().optional(),
+          native_id: z.string().optional(),
+          elements: z.array(violationElementSchema).optional(),
         }),
       ),
+      page: violationPageOutputSchema.optional(),
       total_violations: z.number().int().nonnegative(),
       error_count: z.number().int().nonnegative(),
       warning_count: z.number().int().nonnegative(),
@@ -162,18 +221,26 @@ function registerDrcErcTools(
       error: z.string().optional(),
     }),
     handler: async (ctx: ToolContext, params: unknown) => {
-      const { projectId, rules } = params as { projectId: string; rules?: string[] };
+      const { projectId, rules, ...pageParams } = params as {
+        projectId: string;
+        rules?: string[];
+        limit?: number;
+        offset?: number;
+        severity?: string;
+      };
       try {
         const result = await ctx.bridge.call('design.drc', { projectId, rules });
         const data = result as {
-          violations?: Array<{
-            rule?: string;
-            description?: string;
-            location?: { x?: number; y?: number; layer?: string };
-            severity?: string;
-            net?: string;
-            component?: string;
-          }>;
+          violations?: Array<
+            {
+              rule?: string;
+              description?: string;
+              location?: { x?: number; y?: number; layer?: string };
+              severity?: string;
+              net?: string;
+              component?: string;
+            } & NativeViolationExtras
+          >;
           totalViolations?: number;
           errorCount?: number;
           warningCount?: number;
@@ -194,6 +261,9 @@ function registerDrcErcTools(
             : 'info') as 'error' | 'warning' | 'info',
           net: v.net,
           component: v.component,
+          category: v.category,
+          native_id: v.nativeId,
+          elements: mapElements(v.elements),
         }));
         const errorCount =
           data.errorCount ??
@@ -201,9 +271,11 @@ function registerDrcErcTools(
         const warningCount =
           data.warningCount ??
           violations.filter((violation) => violation.severity === 'warning').length;
+        const paged = pageViolations(violations, pageParams);
         return {
           project_id: projectId,
-          violations,
+          violations: paged.items,
+          page: paged.page,
           total_violations: data.totalViolations ?? violations.length,
           error_count: errorCount,
           warning_count: warningCount,
@@ -230,7 +302,7 @@ function registerDrcErcTools(
     description:
       'Run native schematic ERC and supplement aggregate counts with inferred_floating_pins. Requires a focused schematic. ' +
       'Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149. ' +
-      'Native counts remain authoritative; unavailable focus returns not_available.',
+      'Native counts remain authoritative; per-violation rule, category, net, location and element UUIDs are returned when EasyEDA reports them (limit/offset/severity page the list); unavailable focus returns not_available.',
     profile: 'core',
     evidence: ['official-docs', 'runtime-probe'],
     risk: 'medium',
@@ -247,12 +319,17 @@ function registerDrcErcTools(
       z.object({
         projectId: z.string(),
         checks: z.array(z.string()).optional(),
+        ...violationPageSchema.shape,
       }),
     ),
     outputSchema: z.object({
       project_id: z.string(),
       violations: z.array(
         z.object({
+          rule: z.string().optional(),
+          category: z.string().optional(),
+          native_id: z.string().optional(),
+          elements: z.array(violationElementSchema).optional(),
           net: z.string().optional(),
           component: z.string().optional(),
           description: z.string(),
@@ -265,6 +342,7 @@ function registerDrcErcTools(
             .optional(),
         }),
       ),
+      page: violationPageOutputSchema.optional(),
       total_violations: z.number().int().nonnegative(),
       error_count: z.number().int().nonnegative(),
       warning_count: z.number().int().nonnegative(),
@@ -286,7 +364,13 @@ function registerDrcErcTools(
       error: z.string().optional(),
     }),
     handler: async (ctx: ToolContext, params: unknown) => {
-      const { projectId, checks } = params as { projectId: string; checks?: string[] };
+      const { projectId, checks, limit, offset, severity } = params as {
+        projectId: string;
+        checks?: string[];
+        limit?: number;
+        offset?: number;
+        severity?: string;
+      };
       const { scope, pageUuid } = schematicReadScopeInputSchema.parse(params);
       try {
         assertSchematicReadScopeSupported(
@@ -302,13 +386,16 @@ function registerDrcErcTools(
           ...schematicReadBridgeParams(scope, pageUuid),
         });
         const data = result as {
-          violations?: Array<{
-            net?: string;
-            component?: string;
-            description?: string;
-            severity?: string;
-            location?: { x?: number; y?: number };
-          }>;
+          violations?: Array<
+            {
+              rule?: string;
+              net?: string;
+              component?: string;
+              description?: string;
+              severity?: string;
+              location?: { x?: number; y?: number };
+            } & NativeViolationExtras
+          >;
           totalViolations?: number;
           errorCount?: number;
           warningCount?: number;
@@ -320,6 +407,10 @@ function registerDrcErcTools(
           detailSource?: 'inferred_partial' | 'native_aggregate_only';
         };
         const violations = (data.violations ?? []).map((v) => ({
+          rule: v.rule,
+          category: v.category,
+          native_id: v.nativeId,
+          elements: mapElements(v.elements),
           net: v.net,
           component: v.component,
           description: v.description ?? '',
@@ -333,9 +424,11 @@ function registerDrcErcTools(
               }
             : undefined,
         }));
+        const paged = pageViolations(violations, { limit, offset, severity });
         return {
           project_id: projectId,
-          violations,
+          violations: paged.items,
+          page: paged.page,
           total_violations: data.totalViolations ?? violations.length,
           error_count: data.errorCount ?? violations.filter((v) => v.severity === 'error').length,
           warning_count:
