@@ -105,6 +105,18 @@ function collectElements(obj: Record<string, unknown>): ViolationElement[] {
   return found;
 }
 
+/** Optional native fields: category, element references and EasyEDA's own index. */
+function nativeDetail(obj: Record<string, unknown>): Record<string, unknown> {
+  const category = asScalar(obj.errorType ?? obj.errorObjType);
+  const elements = collectElements(obj);
+  const nativeId = asScalar(obj.globalIndex);
+  return {
+    ...(category ? { category } : {}),
+    ...(elements.length > 0 ? { elements } : {}),
+    ...(nativeId ? { nativeId } : {}),
+  };
+}
+
 function toViolation(item: unknown): Record<string, unknown> {
   const obj: Record<string, unknown> = item && typeof item === 'object' ? { ...item } : {};
   const explanation =
@@ -143,15 +155,10 @@ function toViolation(item: unknown): Record<string, unknown> {
   } else if (obj.location && typeof obj.location === 'object') {
     position = obj.location as Record<string, unknown>;
   }
-  const category = asScalar(obj.errorType ?? obj.errorObjType);
-  const elements = collectElements(obj);
-  const nativeId = asScalar(obj.globalIndex);
   return {
     rule,
     description,
-    ...(category ? { category } : {}),
-    ...(elements.length > 0 ? { elements } : {}),
-    ...(nativeId ? { nativeId } : {}),
+    ...nativeDetail(obj),
     severity: toSeverity(severitySource),
     net: obj.net ?? obj.netName,
     component: obj.component ?? obj.ref ?? obj.designator ?? obj.primitiveId,
