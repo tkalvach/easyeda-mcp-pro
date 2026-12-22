@@ -55,7 +55,7 @@ describe('design rule-check operations', () => {
     expect(callFirst).toHaveBeenCalledWith(['PCB_Drc.check'], true, true, true);
   });
 
-  it('does not leak opaque netlist objects when native Import Changes has no explanation', async () => {
+  it('keeps element references but not opaque native objects when Import Changes has no explanation', async () => {
     const { operations, callFirst } = createSubject();
     callFirst.mockResolvedValue([
       {
@@ -94,8 +94,44 @@ describe('design rule-check operations', () => {
         },
       ],
     });
-    expect(JSON.stringify(result)).not.toContain('private-schematic-id');
-    expect(JSON.stringify(result)).not.toContain('private-pcb-id');
+    expect(result.violations[0]?.elements).toEqual([
+      { uuid: 'private-schematic-id', type: 'Schematic Netlist' },
+      { uuid: 'private-pcb-id', type: 'PCB Netlist' },
+    ]);
+    expect(result.violations[0]?.category).toBe('Netlist Error');
+  });
+
+  it('keeps the native global index as nativeId', async () => {
+    const { operations, callFirst } = createSubject();
+    callFirst.mockResolvedValue([
+      { ruleName: 'Import Changes', message: 'x', errorType: 'Netlist Error', globalIndex: 'err0' },
+    ]);
+    const result = await operations.runDrc();
+    expect(result.violations[0]).toMatchObject({ nativeId: 'err0', category: 'Netlist Error' });
+  });
+
+  it('reads schematic primitives of a native ERC finding as elements', async () => {
+    const { operations, callFirst } = createSubject();
+    callFirst.mockResolvedValue([
+      {
+        type: 'warn',
+        rule: 'ATTRMATCHCODE',
+        net: null,
+        primitives: [
+          { primitiveId: 'e1091', sheet: 'sheet-1', name: 'RF1($1I1091)' },
+          { primitiveId: 'e1223', sheet: 'sheet-1', name: 'RF2($1I1223)' },
+        ],
+      },
+    ]);
+    const result = await operations.runErc();
+    expect(result.violations[0]).toMatchObject({
+      rule: 'ATTRMATCHCODE',
+      severity: 'warning',
+      elements: [
+        { uuid: 'e1091', name: 'RF1($1I1091)' },
+        { uuid: 'e1223', name: 'RF2($1I1223)' },
+      ],
+    });
   });
 
   it('falls back to a rule-only description when native message fields are blank', async () => {
