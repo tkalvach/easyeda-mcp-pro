@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import { projectBackupRefusal } from './project-backup.js';
 import { type ToolDefinition, type ToolContext, type ToolSideEffect } from './types.js';
 import {
   registeredOutputSchema,
@@ -20,6 +21,7 @@ import { type RemoteGatewayToolResult } from '../remote/gateway.js';
 
 export const ErrorCodes = {
   CONFIRM_WRITE_REQUIRED: 'ERR_CONFIRM_WRITE_REQUIRED',
+  BACKUP_REQUIRED: 'ERR_BACKUP_REQUIRED',
   BRIDGE_DISCONNECTED: 'ERR_BRIDGE_DISCONNECTED',
   TOOL_EXECUTION: 'ERR_TOOL_EXECUTION',
   TOOL_NOT_FOUND: 'ERR_TOOL_NOT_FOUND',
@@ -888,6 +890,14 @@ export async function handleRegisteredToolCall(
     const parsed = tool.inputSchema.parse(domainInputForTool(context, input) ?? {});
     const refusal = tool.preflightRefusal?.(context, parsed);
     if (refusal !== undefined) return formatToolSuccess(tool, refusal);
+    const backupRefusal = await projectBackupRefusal(context, tool, raw);
+    if (backupRefusal) {
+      return structuredErrorResponse({
+        errorCode: ErrorCodes.BACKUP_REQUIRED,
+        message: `Tool "${tool.name}" refused: ${backupRefusal}`,
+        details: { toolName: tool.name },
+      });
+    }
     const result = await executeToolWithMetrics(context, tool, raw, extra, parsed);
     return formatToolSuccess(tool, result);
   } catch (err) {

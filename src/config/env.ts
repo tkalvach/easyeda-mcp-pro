@@ -72,6 +72,8 @@ const EnvObjectSchema = z.object({
   BRIDGE_MAX_PAYLOAD_SIZE: z.coerce.number().int().min(1024).max(10485760).default(1048576),
   BRIDGE_TOKEN: z.string().default(''),
   EASYEDA_DEV_BRIDGE: envBoolean().default(false),
+  /** Refuse design writes until easyeda_project_backup has run for the active project. */
+  EASYEDA_REQUIRE_BACKUP: envBoolean().default(true),
   BRIDGE_RAW_EXEC_ENABLED: envBoolean().default(false),
   // Dev-only dispatcher hot swap: push a freshly built extension dispatcher
   // bundle over the bridge without re-importing the .eext. Remote code

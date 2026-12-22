@@ -113,11 +113,11 @@ Tools are organized into hierarchical profiles: `core` < `pro` < `full` < `dev` 
 
 | Profile        | Registered tools |
 | -------------- | ---------------: |
-| `core`         |               84 |
-| `pro`          |              119 |
-| `full`         |              136 |
-| `dev`          |              141 |
-| `experimental` |              144 |
+| `core`         |               85 |
+| `pro`          |              120 |
+| `full`         |              137 |
+| `dev`          |              142 |
+| `experimental` |              145 |
 
 <!-- capability-counts:end -->
 
@@ -328,6 +328,7 @@ Every unsafe configuration override has a safe default. The following table docu
 | `BRIDGE_RAW_EXEC_ENABLED` | `false`       | `true`                         | **Critical** — enables raw JavaScript execution           | Development/testing only                    |
 | `BRIDGE_TOKEN`            | `''`          | Set to a shared secret         | **Medium** — enables bridge pairing                       | Non-loopback bridge connections             |
 | `EASYEDA_DEV_BRIDGE`      | `false`       | `true`                         | **Medium** — enables dev bridge features                  | Development only                            |
+| `EASYEDA_REQUIRE_BACKUP`  | `true`        | `true`                         | **Medium** — disabling allows writes without a backup     | EasyEDA has no API undo                     |
 | `HTTP_AUTH_DISABLED`      | `false`       | `true`                         | **High** — disables all HTTP auth                         | Non-production loopback development only    |
 | `NODE_ENV`                | `development` | `production`                   | **Medium** — enables production safety checks             | Production deployment                       |
 | `JLCPCB_ENABLE_ORDERING`  | `false`       | `true`                         | **High** — enables ordering via API                       | When JLCPCB ordering is needed              |
