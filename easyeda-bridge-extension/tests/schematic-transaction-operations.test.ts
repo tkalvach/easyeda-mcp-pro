@@ -1376,6 +1376,131 @@ describe('schematic transaction operations', () => {
     expect(textDelete).not.toHaveBeenCalled();
   });
 
+  it.each(['rectangle', 'circle', 'polygon'] as const)(
+    'does not mistake a %s for text when the Text class answers any ID',
+    async (kind) => {
+      const drawingDelete = vi.fn().mockResolvedValue(true);
+      const textDelete = vi.fn().mockResolvedValue(true);
+      const { operations } = createSubject({
+        SCH_PrimitiveText: {
+          get: vi.fn(async (id) => ({ primitiveId: id })),
+          getAll: vi.fn().mockResolvedValue([{ primitiveId: 'text-1' }]),
+          delete: textDelete,
+        },
+        SCH_PrimitiveRectangle: {
+          get: vi.fn(async (id) => ({ primitiveId: id })),
+          getAll: vi
+            .fn()
+            .mockResolvedValue(kind === 'rectangle' ? [{ primitiveId: 'shape-1' }] : []),
+          delete: kind === 'rectangle' ? drawingDelete : vi.fn(),
+        },
+        SCH_PrimitiveCircle: {
+          get: vi.fn(async (id) => ({ primitiveId: id })),
+          getAll: vi.fn().mockResolvedValue(kind === 'circle' ? [{ primitiveId: 'shape-1' }] : []),
+          delete: kind === 'circle' ? drawingDelete : vi.fn(),
+        },
+        SCH_PrimitivePolygon: {
+          get: vi.fn(async (id) => ({ primitiveId: id })),
+          getAll: vi.fn().mockResolvedValue(kind === 'polygon' ? [{ primitiveId: 'shape-1' }] : []),
+          delete: kind === 'polygon' ? drawingDelete : vi.fn(),
+        },
+      });
+      await expect(operations.deletePrimitives(['shape-1'])).resolves.toMatchObject({
+        deleted: ['shape-1'],
+      });
+      expect(drawingDelete).toHaveBeenCalledWith(['shape-1']);
+      expect(textDelete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still refuses a real text ID even when drawing inventories are readable', async () => {
+    const textDelete = vi.fn().mockResolvedValue(true);
+    const { operations } = createSubject({
+      SCH_PrimitiveText: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'text-1' }]),
+        delete: textDelete,
+      },
+      SCH_PrimitiveRectangle: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'rect-1' }]),
+        delete: vi.fn(),
+      },
+    });
+    await expect(operations.deletePrimitives(['text-1'])).rejects.toMatchObject({
+      code: 'UNSUPPORTED_RUNTIME',
+    });
+    expect(textDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not widen deletion when the Text inventory is unreadable', async () => {
+    const rectDelete = vi.fn().mockResolvedValue(true);
+    const { operations } = createSubject({
+      SCH_PrimitiveText: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        getAll: vi.fn().mockRejectedValue(new Error('inventory unavailable')),
+        delete: vi.fn().mockResolvedValue(true),
+      },
+      SCH_PrimitiveRectangle: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'shape-1' }]),
+        delete: rectDelete,
+      },
+    });
+    await expect(operations.deletePrimitives(['shape-1'])).rejects.toMatchObject({
+      code: 'UNSUPPORTED_RUNTIME',
+    });
+    expect(rectDelete).not.toHaveBeenCalled();
+  });
+
+  it('modifies a rectangle and a circle that the Text class also answers', async () => {
+    const rectModify = vi.fn().mockResolvedValue({ ok: 'rect' });
+    const circleModify = vi.fn().mockResolvedValue({ ok: 'circle' });
+    const textModify = vi.fn().mockResolvedValue({ ok: 'text' });
+    const state = (values: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [`getState_${key}`, () => value]),
+      );
+    const { operations } = createSubject({
+      SCH_PrimitiveText: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        getAll: vi.fn().mockResolvedValue([]),
+        modify: textModify,
+      },
+      SCH_PrimitiveRectangle: {
+        get: vi.fn(async (id) => ({
+          primitiveId: id,
+          ...state({ TopLeftX: 10, TopLeftY: 20, Width: 60, Height: 30 }),
+        })),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'rect-1' }]),
+        modify: rectModify,
+      },
+      SCH_PrimitiveCircle: {
+        get: vi.fn(async (id) => ({
+          primitiveId: id,
+          ...state({ CenterX: 1, CenterY: 2, Radius: 15 }),
+        })),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'circle-1' }]),
+        modify: circleModify,
+      },
+    });
+    await expect(operations.modifyPrimitive('rect-1', { width: 80 })).resolves.toEqual({
+      ok: 'rect',
+    });
+    expect(rectModify).toHaveBeenCalledWith(
+      'rect-1',
+      expect.objectContaining({ topLeftX: 10, topLeftY: 20, width: 80, height: 30 }),
+    );
+    await expect(operations.modifyPrimitive('circle-1', { radius: 20 })).resolves.toEqual({
+      ok: 'circle',
+    });
+    expect(circleModify).toHaveBeenCalledWith(
+      'circle-1',
+      expect.objectContaining({ centerX: 1, radius: 20 }),
+    );
+    expect(textModify).not.toHaveBeenCalled();
+  });
+
   it('deletes a wire when the component class throws for it but its inventory omits the ID', async () => {
     const wireDelete = vi.fn().mockResolvedValue(true);
     const { operations } = createSubject({
