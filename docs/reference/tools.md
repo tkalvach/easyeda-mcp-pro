@@ -17,6 +17,7 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_board_stackup`                            | `core`         | `low`    | Get the PCB layer stackup including thickness, material, and dielectric constants.                                                                                                                                                                                                                                            |
 | `easyeda_bom_export`                               | `core`         | `low`    | Export BOM to a local artifact file, or return downloadable CSV/JSON data directly to an MCP client in hosted Cloud mode. An inline payload is not automatically saved on the client device.                                                                                                                                  |
 | `easyeda_bom_generate`                             | `core`         | `low`    | Generate a bill of materials for the project with grouping and formatting options.                                                                                                                                                                                                                                            |
+| `easyeda_bom_check`                                | `core`         | `medium` | Check the project BOM line by line: missing footprint, MPN, manufacturer or LCSC number, plus LCSC stock, price and alternates. Returns one table with a status per line and a CSV copy. Works with the keyless LCSC lookup; a part the keyless LCSC lookup cannot find is reported as unverified, never as unavailable.      |
 | `easyeda_bom_quality_report`                       | `core`         | `medium` | Generate a BOM quality report that identifies unavailable, single-source, missing-MPN, missing-footprint, and low-stock items across configured suppliers.                                                                                                                                                                    |
 | `easyeda_bom_sourcing`                             | `core`         | `medium` | Retrieve pricing and availability information for all parts in the project BOM from specified suppliers.                                                                                                                                                                                                                      |
 | `easyeda_bom_validate`                             | `core`         | `medium` | Validate the project BOM against LCSC inventory to identify missing, obsolete, or alternate parts.                                                                                                                                                                                                                            |
@@ -28,11 +29,12 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_catalog_list`                             | `pro`          | `low`    | List devices cached by easyeda_catalog_verify_device, with their validation status and provenance. Optionally filter by status (resolved/partial/unresolved). This is a local cache only — never redistributed.                                                                                                               |
 | `easyeda_catalog_verify_device`                    | `pro`          | `medium` | Resolve an LCSC part number into a catalog device entry (keyless LCSC metadata plus an EasyEDA symbol/footprint reference, if already known locally), validate it, and write it to the local device cache (confirmWrite required). Does NOT verify pin/pad geometry — see docs/catalog-ingestion.md.                          |
 | `easyeda_component_probe`                          | `dev`          | `low`    | Inspect live schematic component objects, including available methods and state getter values, to validate EasyEDA runtime mappings.                                                                                                                                                                                          |
+| `easyeda_design_review`                            | `core`         | `medium` | One report from native ERC, native DRC, inferred semantic ERC, BOM completeness and PCB production constraints. Sources without evidence are UNKNOWN, never PASS; ERC and DRC need different focused documents (include selects sections). Gives verdict, triage score with coverage; no sign-off.                            |
 | `easyeda_design_rules_lookup`                      | `core`         | `low`    | Look up bounded trace/current, clearance, routing, decoupling, bulk capacitance and DFM guidance. Source-declared isolation, creepage and ESD/EMC review reports warnings or UNKNOWN, never safety certification.                                                                                                             |
 | `easyeda_document_activate`                        | `core`         | `low`    | Open if needed and focus one schematic page or PCB of the active project by document UUID, then verify the focus by read-back. Changes only UI focus, never design data.                                                                                                                                                      |
-| `easyeda_drc_run`                                  | `core`         | `medium` | Run EasyEDA Pro's native PCB DRC and refresh its visible DRC panel. Requires a PCB document to be focused; otherwise returns an indeterminate not_available result with an actionable focus error. Returns coarse severity counts; per-violation detail stays in EasyEDA Pro.                                                 |
+| `easyeda_drc_run`                                  | `core`         | `medium` | Run EasyEDA Pro's native PCB DRC (PCB document must be focused, else not_available). Returns per-violation rule, severity, category, net, location and element UUIDs when reported, plus totals; limit/offset/severity page the list.                                                                                         |
 | `easyeda_engineering_review`                       | `core`         | `low`    | Read PCB inspection evidence and summarize existing constraint rules with stable findings, source provenance and explicit unknowns. Does not execute ERC, DRC, design writes or exports, and cannot approve fabrication.                                                                                                      |
-| `easyeda_erc_run`                                  | `core`         | `medium` | Run native schematic ERC and supplement aggregate counts with inferred_floating_pins. Requires a focused schematic. Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149. Native counts remain authoritative; unavailable focus returns not_available.                                            |
+| `easyeda_erc_run`                                  | `core`         | `medium` | Run native schematic ERC (schematic must be focused; page/all_pages fail closed on 3.2.149) plus inferred_floating_pins. Returns per-violation rule, category, net, location and element UUIDs when reported; limit/offset/severity page the list.                                                                            |
 | `easyeda_export_3d`                                | `pro`          | `low`    | Export the focused PCB as STEP or OBJ (PCB_ManufactureData.get3DFile, beta) for mechanical integration. Only component models imported as STEP appear; others can be boxed by height.                                                                                                                                         |
 | `easyeda_export_design_file`                       | `experimental` | `low`    | Experimental: export IPC-2581C, IPC-D-356A, PCB info, test points or PADS (PCB focused) or schematic SVG (schematic focused) via beta EasyEDA APIs. Payloads are format-checked; file delivery writes to the server ARTIFACT_DIR, inline (Cloud) returns up to 1 MiB.                                                         |
 | `easyeda_export_fabrication_package`               | `pro`          | `medium` | Export the focused PCB as one folder inside ARTIFACT_DIR: the Gerber archive plus, for assembly, a JLCPCB-layout BOM and the placement file, with a checksummed manifest. Requires expectedPcbUuid and writes nothing unless every part is valid. No order is placed.                                                         |
@@ -482,6 +484,40 @@ Returns a JSON object matching the schema:
 
 ---
 
+## `easyeda_bom_check`
+
+**Profile:** `core` | **Risk Level:** `medium`
+
+> Check the project BOM line by line: missing footprint, MPN, manufacturer or LCSC number, plus LCSC stock, price and alternates. Returns one table with a status per line and a CSV copy. Works with the keyless LCSC lookup; a part the keyless LCSC lookup cannot find is reported as unverified, never as unavailable.
+
+### Input Parameters
+
+| Parameter             | Type      | Required | Description |
+| --------------------- | --------- | -------- | ----------- |
+| `projectId`           | `string`  | Yes      |             |
+| `low_stock_threshold` | `number`  | Yes      |             |
+| `require_mpn`         | `boolean` | Yes      |             |
+| `require_footprint`   | `boolean` | Yes      |             |
+| `include_csv`         | `boolean` | Yes      |             |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  project_id: string;
+  rows: object[];
+  summary: object;
+  reconciliation: object;
+  csv: string (optional);
+  not_available: boolean (optional);
+  error: string (optional);
+}
+```
+
+---
+
 ## `easyeda_bom_quality_report`
 
 **Profile:** `core` | **Risk Level:** `medium`
@@ -837,6 +873,39 @@ Returns a JSON object matching the schema:
 
 ---
 
+## `easyeda_design_review`
+
+**Profile:** `core` | **Risk Level:** `medium`
+
+> One report from native ERC, native DRC, inferred semantic ERC, BOM completeness and PCB production constraints. Sources without evidence are UNKNOWN, never PASS; ERC and DRC need different focused documents (include selects sections). Gives verdict, triage score with coverage; no sign-off.
+
+### Input Parameters
+
+| Parameter   | Type                                                                        | Required | Description |
+| ----------- | --------------------------------------------------------------------------- | -------- | ----------- |
+| `projectId` | `string`                                                                    | Yes      |             |
+| `include`   | `'erc'` \| `'drc'` \| `'semantic_erc'` \| `'bom'` \| `'board'[] (optional)` | No       |             |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  project_id: string;
+  verdict: 'blocked' | 'needs_review' | 'no_known_issues';
+  readiness: object;
+  totals: object;
+  sections: object[];
+  unknowns: string[];
+  human_review_required: string[];
+  electrical_approval: 'false';
+  manufacturing_approval: 'false';
+}
+```
+
+---
+
 ## `easyeda_design_rules_lookup`
 
 **Profile:** `core` | **Risk Level:** `low`
@@ -927,14 +996,17 @@ Returns a JSON object matching the schema:
 
 **Profile:** `core` | **Risk Level:** `medium`
 
-> Run EasyEDA Pro's native PCB DRC and refresh its visible DRC panel. Requires a PCB document to be focused; otherwise returns an indeterminate not_available result with an actionable focus error. Returns coarse severity counts; per-violation detail stays in EasyEDA Pro.
+> Run EasyEDA Pro's native PCB DRC (PCB document must be focused, else not_available). Returns per-violation rule, severity, category, net, location and element UUIDs when reported, plus totals; limit/offset/severity page the list.
 
 ### Input Parameters
 
-| Parameter   | Type                  | Required | Description |
-| ----------- | --------------------- | -------- | ----------- |
-| `projectId` | `string`              | Yes      |             |
-| `rules`     | `string[] (optional)` | No       |             |
+| Parameter   | Type                                            | Required | Description |
+| ----------- | ----------------------------------------------- | -------- | ----------- |
+| `projectId` | `string`                                        | Yes      |             |
+| `rules`     | `string[] (optional)`                           | No       |             |
+| `limit`     | `number (optional)`                             | No       |             |
+| `offset`    | `number (optional)`                             | No       |             |
+| `severity`  | `'error'` \| `'warning'` \| `'info' (optional)` | No       |             |
 
 ### Output Format
 
@@ -944,6 +1016,7 @@ Returns a JSON object matching the schema:
 {
   project_id: string;
   violations: object[];
+  page: object (optional);
   total_violations: number;
   error_count: number;
   warning_count: number;
@@ -994,7 +1067,7 @@ Returns a JSON object matching the schema:
 
 **Profile:** `core` | **Risk Level:** `medium`
 
-> Run native schematic ERC and supplement aggregate counts with inferred_floating_pins. Requires a focused schematic. Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149. Native counts remain authoritative; unavailable focus returns not_available.
+> Run native schematic ERC (schematic must be focused; page/all_pages fail closed on 3.2.149) plus inferred_floating_pins. Returns per-violation rule, category, net, location and element UUIDs when reported; limit/offset/severity page the list.
 
 ### Input Parameters
 
@@ -1002,6 +1075,9 @@ Returns a JSON object matching the schema:
 | ----------- | --------------------------------------------------- | -------- | ----------- |
 | `projectId` | `string`                                            | Yes      |             |
 | `checks`    | `string[] (optional)`                               | No       |             |
+| `limit`     | `number (optional)`                                 | No       |             |
+| `offset`    | `number (optional)`                                 | No       |             |
+| `severity`  | `'error'` \| `'warning'` \| `'info' (optional)`     | No       |             |
 | `pageUuid`  | `string (optional)`                                 | No       |             |
 | `scope`     | `'focused'` \| `'page'` \| `'all_pages' (optional)` | No       |             |
 
@@ -1013,6 +1089,7 @@ Returns a JSON object matching the schema:
 {
   project_id: string;
   violations: object[];
+  page: object (optional);
   total_violations: number;
   error_count: number;
   warning_count: number;

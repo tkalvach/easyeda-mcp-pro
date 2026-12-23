@@ -825,3 +825,66 @@ describe('BOM Tools Sourcing & Validate', () => {
     });
   });
 });
+
+describe('easyeda_bom_check', () => {
+  it('returns a status table, csv and schematic reconciliation without API keys', async () => {
+    const { registerBomCheckTools } = await import('../../../src/tools/L1_bom_check.js');
+    const registry = new ToolRegistry();
+    registerBomCheckTools(registry, EnvSchema.parse({ NODE_ENV: 'test' }));
+    const bridgeCall = vi.fn(async (method: string) => {
+      if (method === 'bom.generate') {
+        return [
+          {
+            reference: 'C1',
+            value: '10uF',
+            footprint: 'C0402',
+            lcsc: 'C15525',
+            mpn: 'CL05A106MQ5NUNC',
+            manufacturer: 'SAMSUNG',
+            quantity: 1,
+          },
+          { reference: 'U1', value: 'IC', footprint: '', lcsc: 'C999', quantity: 1 },
+        ];
+      }
+      return {
+        total: 4,
+        items: [
+          { reference: 'C1' },
+          { reference: 'U1' },
+          { reference: 'FID1', addIntoBom: false },
+          { reference: 'X9' },
+        ],
+      };
+    });
+    const getPartDetail = vi.fn(async (code: string) =>
+      code === 'C15525'
+        ? { lcsc: 'C15525', stockCount: 5000, price: 0.02, discontinued: false }
+        : null,
+    );
+    const tool = registry.get('easyeda_bom_check')!;
+    const result = (await tool.handler(
+      {
+        profile: 'core',
+        bridge: { connected: true, call: bridgeCall },
+        config: { bridgeTimeoutMs: 1000, artifactDir: '.easyeda-mcp-pro/artifacts' },
+        vendors: { lcsc: { getPartDetail } as any, jlcpcb: null, mouser: null, digikey: null },
+      } as any,
+      {
+        projectId: 'p',
+        low_stock_threshold: 100,
+        require_mpn: true,
+        require_footprint: true,
+        include_csv: true,
+      },
+    )) as any;
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[1].problems).toEqual(
+      expect.arrayContaining(['MISSING_FOOTPRINT', 'MISSING_MPN', 'NOT_VERIFIED']),
+    );
+    expect(result.rows[1].status).toBe('error');
+    expect(result.rows[1].problems).not.toContain('OUT_OF_STOCK');
+    expect(result.reconciliation.excluded_from_bom).toEqual(['FID1']);
+    expect(result.reconciliation.in_schematic_not_in_bom).toEqual(['X9']);
+    expect(result.csv.startsWith('references,quantity')).toBe(true);
+  });
+});
