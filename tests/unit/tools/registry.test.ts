@@ -1038,6 +1038,7 @@ describe('ToolRegistry', () => {
         'easyeda_bom_validate',
         'easyeda_bom_sourcing',
         'easyeda_bom_quality_report',
+        'easyeda_bom_check',
         'easyeda_schematic_search_device',
         'easyeda_catalog_verify_device',
         'easyeda_extension_call',

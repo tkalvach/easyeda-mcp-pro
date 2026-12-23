@@ -2,6 +2,7 @@ import { type EnvConfig } from '../config/env.js';
 import { registerBoardTools } from './L1_board.js';
 import { registerBomCoreTools } from './L1_bom_core.js';
 import { registerBomSourcingTools } from './L1_bom_sourcing.js';
+import { registerBomCheckTools } from './L1_bom_check.js';
 import { registerCatalogTools } from './L1_catalog.js';
 import { registerLibraryTools } from './L1_library.js';
 import { registerDesignRulesTools } from './L1_design_rules.js';
@@ -42,6 +43,7 @@ export function registerBuiltinTools(registry: ToolRegistry, config: EnvConfig):
   registerTransactionTools(registry, config);
   registerBomCoreTools(registry, config);
   registerBomSourcingTools(registry, config);
+  registerBomCheckTools(registry, config);
   registerDrcErcTools(registry, config);
   registerBoardTools(registry, config);
   registerPcbReadTools(registry, config);
