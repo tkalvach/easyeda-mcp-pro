@@ -342,7 +342,7 @@ export function buildBoardSection(input: BoardCheck): DesignReviewSection {
 /**
  * Score covers only sections with evidence; coverage tells how many that was. It is a
  * triage number, not a fabrication verdict: 100 minus 25 per error, 5 per warning and
- * 2 per unknown item, floored at 0.
+ * 1 per unknown item (at most 10), floored at 0.
  */
 export function buildDesignReview(
   projectId: string,
@@ -360,7 +360,7 @@ export function buildDesignReview(
   const score =
     known.length === 0
       ? null
-      : Math.max(0, 100 - 25 * totals.errors - 5 * totals.warnings - 2 * totals.unknown);
+      : Math.max(0, 100 - 25 * totals.errors - 5 * totals.warnings - Math.min(10, totals.unknown));
   const verdict: DesignReview['verdict'] =
     totals.errors > 0
       ? 'blocked'
@@ -374,7 +374,7 @@ export function buildDesignReview(
     readiness: {
       score,
       score_basis:
-        '100 minus 25 za chybu, 5 za varování a 2 za neznámý bod; počítá jen sekce s dostupnými daty (viz coverage). Orientační číslo, ne schválení výroby.',
+        '100 minus 25 za chybu, 5 za varování a 1 za neznámý bod (nejvýše 10); počítá jen sekce s dostupnými daty (viz coverage). Orientační číslo, ne schválení výroby.',
       coverage: { known_sections: known.length, total_sections: sections.length },
     },
     totals,

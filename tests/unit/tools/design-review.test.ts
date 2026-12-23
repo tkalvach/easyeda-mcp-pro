@@ -98,7 +98,7 @@ describe('unified design review', () => {
     expect(drc?.unknowns[0]).toContain('not focused');
     expect(review.verdict).toBe('needs_review');
     expect(review.readiness.coverage).toEqual({ known_sections: 1, total_sections: 2 });
-    expect(review.readiness.score).toBe(98);
+    expect(review.readiness.score).toBe(99);
   });
 
   it('gives no score when nothing could be read', async () => {
