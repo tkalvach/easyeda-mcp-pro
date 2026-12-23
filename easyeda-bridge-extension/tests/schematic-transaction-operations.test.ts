@@ -1310,6 +1310,44 @@ describe('schematic transaction operations', () => {
     expect(wireDelete).toHaveBeenCalledWith(['wire-1']);
   });
 
+  it("deletes an ordinary part reported as 'part' by EasyEDA 4.1.128", async () => {
+    const componentDelete = vi.fn().mockResolvedValue(true);
+    const { operations } = createSubject({
+      SCH_PrimitiveComponent: {
+        get: vi.fn(async (id) =>
+          id === 'r2' ? { primitiveId: id, getState_ComponentType: () => 'part' } : undefined,
+        ),
+        delete: componentDelete,
+      },
+    });
+    await expect(operations.deletePrimitives(['r2'])).resolves.toEqual({
+      success: true,
+      deleted: ['r2'],
+      notFound: [],
+    });
+    expect(componentDelete).toHaveBeenCalledWith(['r2']);
+  });
+
+  it('deletes a wire when the component class throws for it but its inventory omits the ID', async () => {
+    const wireDelete = vi.fn().mockResolvedValue(true);
+    const { operations } = createSubject({
+      SCH_PrimitiveComponent: {
+        get: vi.fn().mockRejectedValue(new Error('not a component')),
+        getAllPrimitiveId: vi.fn().mockResolvedValue(['cmp-1']),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'cmp-1' }]),
+        delete: vi.fn().mockResolvedValue(true),
+      },
+      SCH_PrimitiveWire: {
+        get: vi.fn(async (id) => (id === 'wire-1' ? { primitiveId: id } : undefined)),
+        delete: wireDelete,
+      },
+    });
+    await expect(operations.deletePrimitives(['wire-1'])).resolves.toMatchObject({
+      deleted: ['wire-1'],
+    });
+    expect(wireDelete).toHaveBeenCalledWith(['wire-1']);
+  });
+
   it('refuses beta schematic text deletion before any other mutation in a mixed batch', async () => {
     const componentDelete = vi.fn().mockResolvedValue(true);
     const textDelete = vi.fn().mockResolvedValue(true);
@@ -1857,9 +1895,11 @@ describe('schematic transaction operations', () => {
       primitiveId: 'part-1',
       componentType: 'part',
     });
-    await expect(operations.deletePrimitives(['part-1'])).rejects.toMatchObject({
-      code: 'UNSUPPORTED_RUNTIME',
-    });
+    for (const markerId of ['flag-1', 'port-1']) {
+      await expect(operations.deletePrimitives([markerId])).rejects.toMatchObject({
+        code: 'UNSUPPORTED_RUNTIME',
+      });
+    }
     expect(remove).not.toHaveBeenCalled();
   });
 

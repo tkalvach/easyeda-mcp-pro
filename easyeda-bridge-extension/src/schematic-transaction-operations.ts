@@ -1174,10 +1174,17 @@ export function createSchematicTransactionOperations(
     try {
       return await owner.get(primitiveId);
     } catch {
-      if (isVerifiedV4BetaTextRuntime() && (await verifiedNonComponentId(owner, primitiveId)))
-        return undefined;
+      // Two matching complete component inventories that omit the ID prove it
+      // belongs to another primitive class (for example a wire), on any runtime.
+      if (await verifiedNonComponentId(owner, primitiveId)) return undefined;
       return unsafe(primitiveId, 'native component type read failed');
     }
+  }
+
+  /** EasyEDA 4.1.128 reports an ordinary part as 'part'; older runtimes use 'component'.
+   * Net flags, ports, sheets and unknown types stay refused. */
+  function isOrdinaryComponentType(type: string): boolean {
+    return type === 'component' || type === 'part';
   }
 
   /** The native Component class also owns net flags, ports, and sheet symbols.
@@ -1219,7 +1226,7 @@ export function createSchematicTransactionOperations(
         unsafe(id, 'native component identity is missing or inconsistent');
       }
       const type = readComponentType(component);
-      if (type !== 'component') {
+      if (!isOrdinaryComponentType(type)) {
         unsafe(
           id,
           type ? 'unsupported native component type ' + type : 'native component type is missing',
@@ -1249,7 +1256,7 @@ export function createSchematicTransactionOperations(
         if (
           !current ||
           extractPrimitiveId(current) !== primitiveId ||
-          readComponentType(current) !== 'component'
+          !isOrdinaryComponentType(readComponentType(current))
         ) {
           throw newBridgeError(
             'UNSUPPORTED_RUNTIME',
