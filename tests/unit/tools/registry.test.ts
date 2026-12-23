@@ -1050,6 +1050,7 @@ describe('ToolRegistry', () => {
         'easyeda_api_read',
         'easyeda_bom_generate',
         'easyeda_schematic_components',
+        'easyeda_schematic_build_from_spec',
         'easyeda_pcb_components',
         'easyeda_project_list',
         'easyeda_simulate_transient',

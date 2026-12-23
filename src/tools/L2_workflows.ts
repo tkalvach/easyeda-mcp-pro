@@ -176,7 +176,7 @@ function resolveOperationParams(
   return resolved;
 }
 
-interface ApplyOutcome {
+export interface ApplyOutcome {
   applyResults: Array<{
     method: string;
     ref?: string;
@@ -402,7 +402,7 @@ const workflowRollbackReceiptSchema = z.object({
   notFound: z.tuple([]),
 });
 
-async function rollbackCreatedPrimitives(
+export async function rollbackCreatedPrimitives(
   ctx: ToolContext,
   primitiveIds: string[],
 ): Promise<boolean> {
@@ -476,7 +476,10 @@ function verifyWorkflowPlacement(
     });
 }
 
-async function applyWorkflowPlan(ctx: ToolContext, plan: WorkflowPlan): Promise<ApplyOutcome> {
+export async function applyWorkflowPlan(
+  ctx: ToolContext,
+  plan: WorkflowPlan,
+): Promise<ApplyOutcome> {
   const refToPrimitiveId = new Map<string, string>();
   const appliedNewPrimitiveIds: string[] = [];
   const applyResults: ApplyOutcome['applyResults'] = [];

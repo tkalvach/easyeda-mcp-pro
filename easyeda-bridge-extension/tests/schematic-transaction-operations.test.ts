@@ -1348,6 +1348,34 @@ describe('schematic transaction operations', () => {
     expect(textDelete).not.toHaveBeenCalled();
   });
 
+  it('does not mistake a wire for text when the Text class answers any ID', async () => {
+    const wireDelete = vi.fn().mockResolvedValue(true);
+    const textDelete = vi.fn().mockResolvedValue(true);
+    const { operations } = createSubject({
+      SCH_PrimitiveComponent: {
+        get: vi.fn().mockRejectedValue(new Error('not a component')),
+        getAllPrimitiveId: vi.fn().mockResolvedValue(['cmp-1']),
+        getAll: vi.fn().mockResolvedValue([{ primitiveId: 'cmp-1' }]),
+        delete: vi.fn().mockResolvedValue(true),
+      },
+      SCH_PrimitiveWire: {
+        get: vi.fn(async (id) =>
+          id === 'wire-1' ? { primitiveId: id, getState_Line: () => [0, 0, 10, 0] } : undefined,
+        ),
+        delete: wireDelete,
+      },
+      SCH_PrimitiveText: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        delete: textDelete,
+      },
+    });
+    await expect(operations.deletePrimitives(['wire-1'])).resolves.toMatchObject({
+      deleted: ['wire-1'],
+    });
+    expect(wireDelete).toHaveBeenCalledWith(['wire-1']);
+    expect(textDelete).not.toHaveBeenCalled();
+  });
+
   it('deletes a wire when the component class throws for it but its inventory omits the ID', async () => {
     const wireDelete = vi.fn().mockResolvedValue(true);
     const { operations } = createSubject({
