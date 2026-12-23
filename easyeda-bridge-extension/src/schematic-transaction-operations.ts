@@ -1091,7 +1091,9 @@ export function createSchematicTransactionOperations(
   // disposable 4.1.105 .eprj2 proved single-id BETA deletion + native save
   // does survive. Never extend this evidence to other versions or batches.
   function isVerifiedV4BetaTextRuntime(): boolean {
-    return dependencies.getEasyedaVersion?.() === '4.1.105';
+    const version = dependencies.getEasyedaVersion?.();
+    // 4.1.128: single-ID delete with exact readback; cold-reopen persistence confirmed live (EDA-007).
+    return version === '4.1.105' || version === '4.1.128';
   }
 
   async function isConfirmedOrdinaryComponent(primitiveId: string): Promise<boolean> {
@@ -1249,6 +1251,11 @@ export function createSchematicTransactionOperations(
 
   /** EasyEDA 4.1.128 reports an ordinary part as 'part'; older runtimes use 'component'.
    * Net flags, ports, sheets and unknown types stay refused. */
+  /** Net flags and ports are deleted only as the single target of a request; sheets and unknown types stay refused. */
+  function isMarkerComponentType(type: string): boolean {
+    return type === 'netflag' || type === 'netport';
+  }
+
   function isOrdinaryComponentType(type: string): boolean {
     return type === 'component' || type === 'part';
   }
@@ -1292,7 +1299,10 @@ export function createSchematicTransactionOperations(
         unsafe(id, 'native component identity is missing or inconsistent');
       }
       const type = readComponentType(component);
-      if (!isOrdinaryComponentType(type)) {
+      if (
+        !isOrdinaryComponentType(type) &&
+        !(isMarkerComponentType(type) && primitiveIds.length === 1)
+      ) {
         unsafe(
           id,
           type ? 'unsupported native component type ' + type : 'native component type is missing',
@@ -1304,6 +1314,7 @@ export function createSchematicTransactionOperations(
   /** Plan a single ownership read, rechecking native component type before any batch mutation. */
   async function resolveStandaloneDeletionOwner(
     primitiveId: string,
+    batchSize: number,
   ): Promise<{ primitiveId: string; owner?: any; kind?: SchematicPrimitiveSnapshotKind }> {
     const kinds: SchematicPrimitiveSnapshotKind[] = [
       'component',
@@ -1331,7 +1342,8 @@ export function createSchematicTransactionOperations(
         if (
           !current ||
           extractPrimitiveId(current) !== primitiveId ||
-          !isOrdinaryComponentType(readComponentType(current))
+          (!isOrdinaryComponentType(readComponentType(current)) &&
+            !(isMarkerComponentType(readComponentType(current)) && batchSize === 1))
         ) {
           throw newBridgeError(
             'UNSUPPORTED_RUNTIME',
@@ -1453,7 +1465,7 @@ export function createSchematicTransactionOperations(
       planned.push(
         nativeGuard
           ? await resolveScopedDrawingOwner(primitiveId, nativeGuard.kind)
-          : await resolveStandaloneDeletionOwner(primitiveId),
+          : await resolveStandaloneDeletionOwner(primitiveId, primitiveIds.length),
       );
     }
 

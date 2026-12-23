@@ -2034,7 +2034,7 @@ describe('schematic transaction operations', () => {
     );
   });
 
-  it('recognizes V4 native part IDs in physical component inventory without granting delete permission', async () => {
+  it('recognizes V4 native part IDs in physical component inventory and deletes markers only one at a time', async () => {
     const part = { primitiveId: 'part-1', componentType: 'part' };
     const rows = [
       part,
@@ -2068,12 +2068,19 @@ describe('schematic transaction operations', () => {
       primitiveId: 'part-1',
       componentType: 'part',
     });
+    await expect(operations.deletePrimitives(['flag-1', 'port-1'])).rejects.toMatchObject({
+      code: 'UNSUPPORTED_RUNTIME',
+    });
+    await expect(operations.deletePrimitives(['sheet-1'])).rejects.toMatchObject({
+      code: 'UNSUPPORTED_RUNTIME',
+    });
+    expect(remove).not.toHaveBeenCalled();
     for (const markerId of ['flag-1', 'port-1']) {
-      await expect(operations.deletePrimitives([markerId])).rejects.toMatchObject({
-        code: 'UNSUPPORTED_RUNTIME',
+      await expect(operations.deletePrimitives([markerId])).resolves.toMatchObject({
+        deleted: [markerId],
       });
     }
-    expect(remove).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledTimes(2);
   });
 
   it('classifies part in exact native ID fallback without confusing marker types', async () => {
