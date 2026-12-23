@@ -3,6 +3,7 @@ import { registerBoardTools } from './L1_board.js';
 import { registerBomCoreTools } from './L1_bom_core.js';
 import { registerBomSourcingTools } from './L1_bom_sourcing.js';
 import { registerBomCheckTools } from './L1_bom_check.js';
+import { registerSchematicBuildTools } from './L1_schematic_build.js';
 import { registerCatalogTools } from './L1_catalog.js';
 import { registerLibraryTools } from './L1_library.js';
 import { registerDesignRulesTools } from './L1_design_rules.js';
@@ -44,6 +45,7 @@ export function registerBuiltinTools(registry: ToolRegistry, config: EnvConfig):
   registerBomCoreTools(registry, config);
   registerBomSourcingTools(registry, config);
   registerBomCheckTools(registry, config);
+  registerSchematicBuildTools(registry, config);
   registerDrcErcTools(registry, config);
   registerBoardTools(registry, config);
   registerPcbReadTools(registry, config);

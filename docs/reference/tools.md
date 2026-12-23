@@ -112,6 +112,7 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_schematic_add_wire`                       | `core`         | `medium` | Add a wire connecting schematic coordinates/pins — real native connectivity. Same `netName` connects pins globally: separate stubs sharing one name merge into one net (no label needed). NET_COLLISION guards touched points against a foreign net's wire, pin, or flag/port — not mid-segment crossings.                    |
 | `easyeda_schematic_audit_imported_design`          | `core`         | `low`    | Read the live schematic without modifying it, build a canonical model, and report imported net aliases, duplicate or missing references, unresolved metadata expressions, missing values/footprints, and ambiguous BOM classification. Includes a preview only; it never renames nets or changes components.                  |
 | `easyeda_schematic_batch_write`                    | `core`         | `high`   | Apply up to 200 schematic drawing creates/deletes, modifies or pin no-connect operations in a transaction. Creates require verified native scope, inventory and returned ID. Rollback only removes verified owned creates; inspect unresolved writes. Component and marker creates/deletes are not supported.                 |
+| `easyeda_schematic_build_from_spec`                | `core`         | `medium` | Build a schematic section from parts and a REF.PIN netlist in one transaction, then verify the live netlist and ERC. A mismatch or new ERC errors delete what this call created (rollbackOnFailure). dryRun only plans. Connections on existingComponents cannot be rolled back.                                              |
 | `easyeda_schematic_capture_full_page`              | `pro`          | `low`    | Frame and capture the complete schematic sheet with a sheet-to-image transform. Oversized PNGs are downsampled without cropping; transforms use final image dimensions. Guessed geometry is opt-in.                                                                                                                           |
 | `easyeda_schematic_component_pins`                 | `core`         | `low`    | Get exact pin primitive IDs, numbers, names, coordinates, native no-connect state, and pinType for a schematic component by its primitive ID. pinType is EasyEDA's own symbol-library field and is unreliably authored (often "Undefined" even on real ICs) — treat it as a weak hint, not ground truth.                      |
 | `easyeda_schematic_components`                     | `core`         | `low`    | List schematic components with IDs, references, values, footprints, placement, and project-instance device IDs. Omitted scope preserves legacy all-pages; focused/all_pages are supported, pageUuid is not. Project-instance device IDs are not valid place_component deviceItem values; use schematic_search_device.         |
@@ -3911,6 +3912,55 @@ Returns a JSON object matching the schema:
   error_code: string (optional);
   error: string (optional);
   rollback_error: string (optional);
+  targetDocument: object (optional);
+}
+```
+
+---
+
+## `easyeda_schematic_build_from_spec`
+
+**Profile:** `core` | **Risk Level:** `medium`
+
+> Build a schematic section from parts and a REF.PIN netlist in one transaction, then verify the live netlist and ERC. A mismatch or new ERC errors delete what this call created (rollbackOnFailure). dryRun only plans. Connections on existingComponents cannot be rolled back.
+
+### Input Parameters
+
+| Parameter                   | Type                | Required | Description                                                                                        |
+| --------------------------- | ------------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| `projectId`                 | `string`            | Yes      |                                                                                                    |
+| `anchor`                    | `object`            | Yes      | Origin for parts that have no x/y of their own.                                                    |
+| `spacing`                   | `number (optional)` | No       |                                                                                                    |
+| `components`                | `object[]`          | Yes      |                                                                                                    |
+| `existingComponents`        | `object[]`          | Yes      | Parts already on the sheet that the nets also connect to. Their connections cannot be rolled back. |
+| `nets`                      | `object[]`          | Yes      |                                                                                                    |
+| `netPorts`                  | `object[]`          | Yes      |                                                                                                    |
+| `rollbackOnFailure`         | `boolean`           | Yes      | Delete everything this call created when the netlist does not match or ERC gets new errors.        |
+| `dryRun`                    | `boolean`           | Yes      |                                                                                                    |
+| `confirmWrite`              | `'true'`            | Yes      |                                                                                                    |
+| `expectedPcbUuid`           | `string (optional)` | No       | Expected focused PCB document UUID; reject a different focused PCB before a write.                 |
+| `expectedSchematicPageUuid` | `string (optional)` | No       | Expected focused schematic page UUID; reject a different focused page before a write.              |
+
+### Output Format
+
+Returns a JSON object matching the schema:
+
+```ts
+{
+  success: boolean;
+  dry_run: boolean;
+  applied: boolean;
+  committed: boolean;
+  rolled_back: boolean;
+  transaction_id: string (optional);
+  problems: object[];
+  planned: object (optional);
+  placed: object[] (optional);
+  created_primitive_ids: string[] (optional);
+  netlist: object (optional);
+  erc: object (optional);
+  rollback: object (optional);
+  error: string (optional);
   targetDocument: object (optional);
 }
 ```
