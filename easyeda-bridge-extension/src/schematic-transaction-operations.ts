@@ -1109,6 +1109,24 @@ export function createSchematicTransactionOperations(
     }
   }
 
+  // EasyEDA 4.1.128 also answers a Text lookup for a wire ID. A wire is confirmed by exact
+  // identity from the Wire class, which must expose a line, so it is never treated as text.
+  async function isConfirmedWire(primitiveId: string): Promise<boolean> {
+    const owner = readFirstPath<any>(WIRE_CLASS_PATHS);
+    if (!owner || typeof owner.get !== 'function') return false;
+    try {
+      const wire = await owner.get(primitiveId);
+      return (
+        Boolean(wire) &&
+        extractPrimitiveId(wire) === primitiveId &&
+        typeof wire.getState_Line === 'function' &&
+        Array.isArray(wire.getState_Line())
+      );
+    } catch {
+      return false;
+    }
+  }
+
   // Probe the ENTIRE request before any unrelated primitive can be deleted.
   async function refuseUnpersistedTextDeletion(primitiveIds: string[]): Promise<void> {
     for (const path of TEXT_CLASS_PATHS) {
@@ -1119,6 +1137,7 @@ export function createSchematicTransactionOperations(
         // EasyEDA 4.1.128 answers a Text lookup for an ordinary part ID. An ID the
         // Component class confirms by exact identity is not text.
         if (await isConfirmedOrdinaryComponent(primitiveId)) continue;
+        if (await isConfirmedWire(primitiveId)) continue;
         if (!isVerifiedV4BetaTextRuntime() || primitiveIds.length !== 1) {
           throw newBridgeError(
             'UNSUPPORTED_RUNTIME',
