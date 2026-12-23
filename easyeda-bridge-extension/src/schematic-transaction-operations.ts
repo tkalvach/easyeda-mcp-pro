@@ -1094,6 +1094,21 @@ export function createSchematicTransactionOperations(
     return dependencies.getEasyedaVersion?.() === '4.1.105';
   }
 
+  async function isConfirmedOrdinaryComponent(primitiveId: string): Promise<boolean> {
+    const owner = readFirstPath<any>(COMPONENT_CLASS_PATHS);
+    if (!owner || typeof owner.get !== 'function') return false;
+    try {
+      const component = await owner.get(primitiveId);
+      return (
+        Boolean(component) &&
+        extractPrimitiveId(component) === primitiveId &&
+        isOrdinaryComponentType(readComponentType(component))
+      );
+    } catch {
+      return false;
+    }
+  }
+
   // Probe the ENTIRE request before any unrelated primitive can be deleted.
   async function refuseUnpersistedTextDeletion(primitiveIds: string[]): Promise<void> {
     for (const path of TEXT_CLASS_PATHS) {
@@ -1101,6 +1116,9 @@ export function createSchematicTransactionOperations(
       if (!owner || typeof owner.delete !== 'function') continue;
       for (const primitiveId of primitiveIds) {
         if (!(await primitiveExistsInClass(owner, primitiveId))) continue;
+        // EasyEDA 4.1.128 answers a Text lookup for an ordinary part ID. An ID the
+        // Component class confirms by exact identity is not text.
+        if (await isConfirmedOrdinaryComponent(primitiveId)) continue;
         if (!isVerifiedV4BetaTextRuntime() || primitiveIds.length !== 1) {
           throw newBridgeError(
             'UNSUPPORTED_RUNTIME',

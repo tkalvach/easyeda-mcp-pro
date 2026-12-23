@@ -1328,6 +1328,26 @@ describe('schematic transaction operations', () => {
     expect(componentDelete).toHaveBeenCalledWith(['r2']);
   });
 
+  it('does not mistake a part for text when the Text class answers any ID', async () => {
+    const componentDelete = vi.fn().mockResolvedValue(true);
+    const textDelete = vi.fn().mockResolvedValue(true);
+    const { operations } = createSubject({
+      SCH_PrimitiveComponent: {
+        get: vi.fn(async (id) =>
+          id === 'r2' ? { primitiveId: id, getState_ComponentType: () => 'part' } : undefined,
+        ),
+        delete: componentDelete,
+      },
+      SCH_PrimitiveText: {
+        get: vi.fn(async (id) => ({ primitiveId: id })),
+        delete: textDelete,
+      },
+    });
+    await expect(operations.deletePrimitives(['r2'])).resolves.toMatchObject({ deleted: ['r2'] });
+    expect(componentDelete).toHaveBeenCalledWith(['r2']);
+    expect(textDelete).not.toHaveBeenCalled();
+  });
+
   it('deletes a wire when the component class throws for it but its inventory omits the ID', async () => {
     const wireDelete = vi.fn().mockResolvedValue(true);
     const { operations } = createSubject({
