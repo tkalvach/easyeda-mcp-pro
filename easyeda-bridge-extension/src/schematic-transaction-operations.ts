@@ -1091,7 +1091,9 @@ export function createSchematicTransactionOperations(
   // disposable 4.1.105 .eprj2 proved single-id BETA deletion + native save
   // does survive. Never extend this evidence to other versions or batches.
   function isVerifiedV4BetaTextRuntime(): boolean {
-    return dependencies.getEasyedaVersion?.() === '4.1.105';
+    const version = dependencies.getEasyedaVersion?.();
+    // 4.1.128: single-ID delete with exact readback; cold-reopen persistence confirmed live (EDA-007).
+    return version === '4.1.105' || version === '4.1.128';
   }
 
   async function isConfirmedOrdinaryComponent(primitiveId: string): Promise<boolean> {
@@ -1127,6 +1129,34 @@ export function createSchematicTransactionOperations(
     }
   }
 
+  async function inventoryIds(owner: any): Promise<string[] | undefined> {
+    if (!owner || typeof owner.getAll !== 'function') return undefined;
+    try {
+      const rows: unknown = await owner.getAll();
+      if (!Array.isArray(rows)) return undefined;
+      return rows.map(primitiveIdFromValue).filter((id): id is string => Boolean(id));
+    } catch {
+      return undefined;
+    }
+  }
+
+  // EasyEDA 4.1.128 answers a Text lookup for any drawing ID, so a rectangle, circle or polygon
+  // looks like text. Such an ID is a drawing only when the Text inventory is readable and does
+  // not list it, and exactly one drawing class inventory does. Anything less keeps the old
+  // (text) treatment, so an unreadable inventory never widens what may be deleted or modified.
+  async function confirmedNonTextDrawingKind(
+    primitiveId: string,
+  ): Promise<'rectangle' | 'circle' | 'polygon' | undefined> {
+    const textIds = await inventoryIds(readFirstPath<any>(TEXT_CLASS_PATHS));
+    if (!textIds || textIds.includes(primitiveId)) return undefined;
+    const found: Array<'rectangle' | 'circle' | 'polygon'> = [];
+    for (const kind of ['rectangle', 'circle', 'polygon'] as const) {
+      const ids = await inventoryIds(readFirstPath<any>(schematicPrimitiveClassPaths(kind)));
+      if (ids?.includes(primitiveId)) found.push(kind);
+    }
+    return found.length === 1 ? found[0] : undefined;
+  }
+
   // Probe the ENTIRE request before any unrelated primitive can be deleted.
   async function refuseUnpersistedTextDeletion(primitiveIds: string[]): Promise<void> {
     for (const path of TEXT_CLASS_PATHS) {
@@ -1134,6 +1164,7 @@ export function createSchematicTransactionOperations(
       if (!owner || typeof owner.delete !== 'function') continue;
       for (const primitiveId of primitiveIds) {
         if (!(await primitiveExistsInClass(owner, primitiveId))) continue;
+        if (await confirmedNonTextDrawingKind(primitiveId)) continue;
         // EasyEDA 4.1.128 answers a Text lookup for an ordinary part ID. An ID the
         // Component class confirms by exact identity is not text.
         if (await isConfirmedOrdinaryComponent(primitiveId)) continue;
@@ -1220,6 +1251,11 @@ export function createSchematicTransactionOperations(
 
   /** EasyEDA 4.1.128 reports an ordinary part as 'part'; older runtimes use 'component'.
    * Net flags, ports, sheets and unknown types stay refused. */
+  /** Net flags and ports are deleted only as the single target of a request; sheets and unknown types stay refused. */
+  function isMarkerComponentType(type: string): boolean {
+    return type === 'netflag' || type === 'netport';
+  }
+
   function isOrdinaryComponentType(type: string): boolean {
     return type === 'component' || type === 'part';
   }
@@ -1263,7 +1299,10 @@ export function createSchematicTransactionOperations(
         unsafe(id, 'native component identity is missing or inconsistent');
       }
       const type = readComponentType(component);
-      if (!isOrdinaryComponentType(type)) {
+      if (
+        !isOrdinaryComponentType(type) &&
+        !(isMarkerComponentType(type) && primitiveIds.length === 1)
+      ) {
         unsafe(
           id,
           type ? 'unsupported native component type ' + type : 'native component type is missing',
@@ -1275,6 +1314,7 @@ export function createSchematicTransactionOperations(
   /** Plan a single ownership read, rechecking native component type before any batch mutation. */
   async function resolveStandaloneDeletionOwner(
     primitiveId: string,
+    batchSize: number,
   ): Promise<{ primitiveId: string; owner?: any; kind?: SchematicPrimitiveSnapshotKind }> {
     const kinds: SchematicPrimitiveSnapshotKind[] = [
       'component',
@@ -1284,6 +1324,15 @@ export function createSchematicTransactionOperations(
       'circle',
       'polygon',
     ];
+    // 4.1.128: the class lookups below answer for IDs they do not own, so a rectangle, circle
+    // or polygon proven by its own class inventory is routed there first.
+    const drawing = await confirmedNonTextDrawingKind(primitiveId);
+    const drawingOwner = drawing
+      ? readFirstPath<any>(schematicPrimitiveClassPaths(drawing))
+      : undefined;
+    if (drawing && drawingOwner && typeof drawingOwner.delete === 'function') {
+      return { primitiveId, owner: drawingOwner, kind: drawing };
+    }
     for (const kind of kinds) {
       const primitiveClass = readFirstPath<any>(schematicPrimitiveClassPaths(kind));
       if (!primitiveClass || typeof primitiveClass.delete !== 'function') continue;
@@ -1293,7 +1342,8 @@ export function createSchematicTransactionOperations(
         if (
           !current ||
           extractPrimitiveId(current) !== primitiveId ||
-          !isOrdinaryComponentType(readComponentType(current))
+          (!isOrdinaryComponentType(readComponentType(current)) &&
+            !(isMarkerComponentType(readComponentType(current)) && batchSize === 1))
         ) {
           throw newBridgeError(
             'UNSUPPORTED_RUNTIME',
@@ -1415,7 +1465,7 @@ export function createSchematicTransactionOperations(
       planned.push(
         nativeGuard
           ? await resolveScopedDrawingOwner(primitiveId, nativeGuard.kind)
-          : await resolveStandaloneDeletionOwner(primitiveId),
+          : await resolveStandaloneDeletionOwner(primitiveId, primitiveIds.length),
       );
     }
 
@@ -1785,6 +1835,8 @@ export function createSchematicTransactionOperations(
   ): Promise<ModifyAttempt> {
     const primitiveClass = readFirstPath<any>(TEXT_CLASS_PATHS);
     if (!supportsTextModify(primitiveClass)) return NOT_HANDLED;
+    // 4.1.128: the Text class answers any drawing ID; a proven drawing is not text.
+    if (await confirmedNonTextDrawingKind(primitiveId)) return NOT_HANDLED;
 
     const text = await readTextPrimitiveFromClass(TEXT_CLASS_PATHS, primitiveId);
     if (!text) return NOT_HANDLED;
@@ -1811,12 +1863,62 @@ export function createSchematicTransactionOperations(
     return handled(result);
   }
 
+  /** False only when the inventories prove the ID is a drawing of another kind. */
+  async function ownsOrUnproven(
+    primitiveId: string,
+    kind: 'rectangle' | 'circle' | 'polygon',
+  ): Promise<boolean> {
+    const proven = await confirmedNonTextDrawingKind(primitiveId);
+    return proven === undefined || proven === kind;
+  }
+
+  async function tryModifyRectangle(
+    primitiveId: string,
+    property: Record<string, unknown>,
+  ): Promise<ModifyAttempt> {
+    const primitiveClass = readFirstPath<any>(RECTANGLE_CLASS_PATHS);
+    if (!supportsGetAndModify(primitiveClass)) return NOT_HANDLED;
+    // Only an inventory-proven rectangle is handled here: without that proof the ID could be
+    // any drawing and the class lookup alone is not evidence (4.1.128 answers any ID).
+    if ((await confirmedNonTextDrawingKind(primitiveId)) !== 'rectangle') return NOT_HANDLED;
+
+    const current = await readModificationCurrent(
+      primitiveClass,
+      primitiveId,
+      'SCH_PrimitiveRectangle',
+    );
+    if (!current) return NOT_HANDLED;
+
+    const incoming: Record<string, unknown> = { ...property };
+    if (incoming.x !== undefined && incoming.topLeftX === undefined) incoming.topLeftX = incoming.x;
+    if (incoming.y !== undefined && incoming.topLeftY === undefined) incoming.topLeftY = incoming.y;
+    delete incoming.x;
+    delete incoming.y;
+    return handled(
+      await primitiveClass.modify(primitiveId, {
+        topLeftX: safeGetState(current, 'TopLeftX'),
+        topLeftY: safeGetState(current, 'TopLeftY'),
+        width: safeGetState(current, 'Width'),
+        height: safeGetState(current, 'Height'),
+        cornerRadius: safeGetState(current, 'CornerRadius'),
+        rotation: safeGetState(current, 'Rotation'),
+        color: safeGetState(current, 'Color'),
+        fillColor: safeGetState(current, 'FillColor'),
+        lineWidth: safeGetState(current, 'LineWidth'),
+        lineType: safeGetState(current, 'LineType'),
+        fillStyle: safeGetState(current, 'FillStyle'),
+        ...incoming,
+      }),
+    );
+  }
+
   async function tryModifyCircle(
     primitiveId: string,
     property: Record<string, unknown>,
   ): Promise<ModifyAttempt> {
     const primitiveClass = readFirstPath<any>(CIRCLE_CLASS_PATHS);
     if (!supportsGetAndModify(primitiveClass)) return NOT_HANDLED;
+    if (!(await ownsOrUnproven(primitiveId, 'circle'))) return NOT_HANDLED;
 
     const current = await readModificationCurrent(
       primitiveClass,
@@ -1846,6 +1948,7 @@ export function createSchematicTransactionOperations(
   ): Promise<ModifyAttempt> {
     const primitiveClass = readFirstPath<any>(POLYGON_CLASS_PATHS);
     if (!supportsGetAndModify(primitiveClass)) return NOT_HANDLED;
+    if (!(await ownsOrUnproven(primitiveId, 'polygon'))) return NOT_HANDLED;
 
     const current = await readModificationCurrent(
       primitiveClass,
@@ -1874,6 +1977,7 @@ export function createSchematicTransactionOperations(
       tryModifyComponent,
       tryModifyWire,
       tryModifyText,
+      tryModifyRectangle,
       tryModifyCircle,
       tryModifyPolygon,
     ]) {

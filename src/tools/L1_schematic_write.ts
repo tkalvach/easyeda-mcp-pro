@@ -835,6 +835,65 @@ async function verifiedPlaceComponentOutcome(
   };
 }
 
+type TitleBlockPatch = Record<
+  string,
+  { showTitle?: boolean; showValue?: boolean; value?: string | number }
+>;
+
+function findTitleBlockData(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  const direct = record.titleBlockData;
+  if (typeof direct === 'object' && direct !== null) return direct as Record<string, unknown>;
+  for (const key of ['sheet', 'page', 'raw']) {
+    const nested = findTitleBlockData(record[key]);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+/**
+ * EasyEDA 4.1.128 can answer a title block write with `true` while a modal confirmation
+ * ("A new drawing frame will be used") still waits for a human; the sheet keeps the old value
+ * until then. Read the sheet back and report which of the two happened. Returns undefined when
+ * the read-back is unavailable, so the caller never claims what it cannot know.
+ */
+async function readTitleBlockApplied(
+  ctx: ToolContext,
+  fields: TitleBlockPatch,
+): Promise<{ applied: boolean; pending_confirmation?: true; note?: string } | undefined> {
+  const wanted = Object.entries(fields).filter(([, patch]) => patch.value !== undefined);
+  if (wanted.length === 0) return undefined;
+  const attempts = 4;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    let data: Record<string, unknown> | undefined;
+    try {
+      data = findTitleBlockData(await ctx.bridge.call('schematic.getSheetInfo', {}));
+    } catch {
+      return undefined;
+    }
+    if (!data) return undefined;
+    const matches = wanted.every(([name, patch]) => {
+      const current = data?.[name];
+      const value =
+        typeof current === 'object' && current !== null
+          ? (current as { value?: unknown }).value
+          : undefined;
+      return value !== undefined && String(value) === String(patch.value);
+    });
+    if (matches) return { applied: true };
+    if (attempt < attempts - 1) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return {
+    applied: false,
+    pending_confirmation: true,
+    note:
+      'The sheet still shows the old value. EasyEDA may be waiting for the user to confirm the ' +
+      '"A new drawing frame will be used" dialog; ask them to click Confirm, then re-read ' +
+      'easyeda_schematic_sheet_info.',
+  };
+}
+
 function registerSchematicWriteTools(
   registry: { register: (def: ToolDefinition) => void },
   _config: EnvConfig,
@@ -1912,15 +1971,15 @@ function registerSchematicWriteTools(
     name: 'easyeda_schematic_set_title_block',
     title: 'Set schematic title block fields',
     description:
-      'Update schematic title block text fields (Company, Version, Drawn, Reviewed, Page Size). ' +
-      'Only these 5 are exposed — writing Symbol/Border/Device/etc once corrupted a real title ' +
-      'block; those are read-only natively and must be fixed via the EasyEDA Pro UI.',
+      'Update title block fields (Company, Version, Drawn, Reviewed, Page Size); other fields ' +
+      'are read-only. EasyEDA 4.1.128 may wait for a human to confirm a "new drawing frame" ' +
+      'dialog: applied=false with pending_confirmation means ask the user to click Confirm.',
     profile: 'core',
     evidence: ['runtime-probe'],
     risk: 'medium',
     confirmWrite: true,
     group: 'schematic',
-    version: '1.1.0',
+    version: '1.2.0',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -1946,14 +2005,17 @@ function registerSchematicWriteTools(
     }),
     outputSchema: z.object({
       success: z.boolean(),
+      applied: z
+        .boolean()
+        .optional()
+        .describe('Read-back: true when the sheet shows the requested values.'),
+      pending_confirmation: z.boolean().optional(),
+      note: z.string().optional(),
       error: z.string().optional(),
     }),
     handler: async (ctx: ToolContext, params: unknown) => {
       const p = params as {
-        fields: Record<
-          string,
-          { showTitle?: boolean; showValue?: boolean; value?: string | number }
-        >;
+        fields: TitleBlockPatch;
         showTitleBlock?: boolean;
       };
       try {
@@ -1962,7 +2024,9 @@ function registerSchematicWriteTools(
           showTitleBlock: p.showTitleBlock,
         });
         const data = result as { success?: boolean };
-        return { success: data?.success ?? false };
+        if (!data?.success) return { success: false };
+        const readback = await readTitleBlockApplied(ctx, p.fields);
+        return readback ? { success: true, ...readback } : { success: true };
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
       }

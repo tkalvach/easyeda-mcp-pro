@@ -2170,6 +2170,50 @@ describe('Schematic Tools', () => {
       expect(result).toEqual({ success: true });
     });
 
+    it('reports applied when the sheet read-back shows the requested value', async () => {
+      const tool = registry.get('easyeda_schematic_set_title_block');
+      bridgeCall.mockImplementation(async (method: string) =>
+        method === 'schematic.setTitleBlock'
+          ? { success: true }
+          : { titleBlockData: { Version: { value: 'V0.3' } } },
+      );
+
+      const result = await tool?.handler(context, {
+        fields: { Version: { value: 'V0.3' } },
+        confirmWrite: true,
+      });
+
+      expect(result).toEqual({ success: true, applied: true });
+    });
+
+    it('flags a pending confirmation when the sheet keeps the old title block value', async () => {
+      vi.useFakeTimers();
+      try {
+        const tool = registry.get('easyeda_schematic_set_title_block');
+        bridgeCall.mockImplementation(async (method: string) =>
+          method === 'schematic.setTitleBlock'
+            ? { success: true }
+            : { sheet: { titleBlockData: { Version: { value: 'V0.2' } } } },
+        );
+
+        const pending = tool?.handler(context, {
+          fields: { Version: { value: 'V0.3' } },
+          confirmWrite: true,
+        });
+        await vi.runAllTimersAsync();
+        const result = (await pending) as Record<string, unknown>;
+
+        expect(result).toMatchObject({
+          success: true,
+          applied: false,
+          pending_confirmation: true,
+        });
+        expect(String(result.note)).toContain('Confirm');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('reports title block bridge errors', async () => {
       const tool = registry.get('easyeda_schematic_set_title_block');
       bridgeCall.mockRejectedValue(new Error('unsafe title field'));

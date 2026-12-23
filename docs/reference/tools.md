@@ -138,7 +138,7 @@ These tools are profile-gated. Set the `TOOL_PROFILE` environment variable to en
 | `easyeda_schematic_primitive_bounds`               | `pro`          | `low`    | Read real rendered (sheet-space, rotation-aware) component bounding boxes from the live bridge, batched in one call. Origin is not a collision bound -- use combinedBounds for overlap/page/title-block checks. Reference/value text is not independently addressable here and reports not_available.                         |
 | `easyeda_schematic_search_device`                  | `core`         | `low`    | Search for schematic symbols/devices in the EasyEDA library by keywords. Full results carry the library's complete metadata object per device; pass minimal:true to get back only uuid/libraryUuid/name/pin_count/symbol_type when that is all you need.                                                                      |
 | `easyeda_schematic_set_pin_no_connect`             | `core`         | `medium` | Set or clear EasyEDA Pro's native No Connect marker on one exact component pin. This changes the component pin noConnected state; it does not create a net, label, power flag, or short-circuit flag. The bridge rejects missing/ambiguous pins and verifies the native readback after the write.                             |
-| `easyeda_schematic_set_title_block`                | `core`         | `medium` | Update schematic title block text fields (Company, Version, Drawn, Reviewed, Page Size). Only these 5 are exposed — writing Symbol/Border/Device/etc once corrupted a real title block; those are read-only natively and must be fixed via the EasyEDA Pro UI.                                                                |
+| `easyeda_schematic_set_title_block`                | `core`         | `medium` | Update title block fields (Company, Version, Drawn, Reviewed, Page Size); other fields are read-only. EasyEDA 4.1.128 may wait for a human to confirm a "new drawing frame" dialog: applied=false with pending_confirmation means ask the user to click Confirm.                                                              |
 | `easyeda_schematic_sheet_info`                     | `core`         | `low`    | Return read-only schematic sheet metadata. Supports focused, pageUuid/page, and all_pages page-list reads without changing EasyEDA focus; aggregate geometry is never invented.                                                                                                                                               |
 | `easyeda_schematic_sync_to_pcb`                    | `core`         | `medium` | Request a schematic-to-PCB sync (SCH_Document.importChanges). CAUTION (live-verified): opens a confirmation dialog in EasyEDA Pro's UI a HUMAN must approve — success here only means the request was sent, not that components appeared. Ask the user to approve the dialog, then verify with pcb_components.                |
 | `easyeda_schematic_validate_netlist`               | `core`         | `low`    | Validate inferred nets/floating pins and cross-check native ERC. Only native noConnected=true excludes a pin; unavailable/malformed state stays visible. `valid` requires clean inference and zero native errors. Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149.                           |
@@ -4904,7 +4904,7 @@ Returns a JSON object matching the schema:
 
 **Profile:** `core` | **Risk Level:** `medium`
 
-> Update schematic title block text fields (Company, Version, Drawn, Reviewed, Page Size). Only these 5 are exposed — writing Symbol/Border/Device/etc once corrupted a real title block; those are read-only natively and must be fixed via the EasyEDA Pro UI.
+> Update title block fields (Company, Version, Drawn, Reviewed, Page Size); other fields are read-only. EasyEDA 4.1.128 may wait for a human to confirm a "new drawing frame" dialog: applied=false with pending_confirmation means ask the user to click Confirm.
 
 ### Input Parameters
 
@@ -4923,10 +4923,17 @@ Returns a JSON object matching the schema:
 ```ts
 {
   success: boolean;
+  applied: boolean(optional);
+  pending_confirmation: boolean(optional);
+  note: string(optional);
   error: string(optional);
   targetDocument: object(optional);
 }
 ```
+
+**Output field semantics:**
+
+- `applied`: Read-back: true when the sheet shows the requested values.
 
 ---
 
