@@ -52,7 +52,7 @@ function mapSemanticIssue(issue: NetValidationIssue) {
  * Unclassified pins default to 'passive' so they never trigger a false
  * floating-input/output-contention/missing-power finding.
  */
-async function extractLiveSemanticNetlist(
+export async function extractLiveSemanticNetlist(
   ctx: ToolContext,
   projectId: string,
 ): Promise<{
@@ -171,9 +171,7 @@ function registerDrcErcTools(
     name: 'easyeda_drc_run',
     title: 'Run design rule check',
     description:
-      "Run EasyEDA Pro's native PCB DRC and refresh its visible DRC panel. Requires a PCB document " +
-      'to be focused; otherwise returns an indeterminate not_available result with an actionable focus error. ' +
-      'Returns per-violation detail (rule, severity, category, net, location, element UUIDs) when EasyEDA reports it, plus severity totals; use limit/offset/severity to page the list.',
+      "Run EasyEDA Pro's native PCB DRC (PCB document must be focused, else not_available). Returns per-violation rule, severity, category, net, location and element UUIDs when reported, plus totals; limit/offset/severity page the list.",
     profile: 'core',
     evidence: ['official-docs'],
     risk: 'medium',
@@ -300,9 +298,7 @@ function registerDrcErcTools(
     name: 'easyeda_erc_run',
     title: 'Run electrical rule check',
     description:
-      'Run native schematic ERC and supplement aggregate counts with inferred_floating_pins. Requires a focused schematic. ' +
-      'Explicit focused is supported; page/all_pages fail closed on EasyEDA Pro 3.2.149. ' +
-      'Native counts remain authoritative; per-violation rule, category, net, location and element UUIDs are returned when EasyEDA reports them (limit/offset/severity page the list); unavailable focus returns not_available.',
+      'Run native schematic ERC (schematic must be focused; page/all_pages fail closed on 3.2.149) plus inferred_floating_pins. Returns per-violation rule, category, net, location and element UUIDs when reported; limit/offset/severity page the list.',
     profile: 'core',
     evidence: ['official-docs', 'runtime-probe'],
     risk: 'medium',
